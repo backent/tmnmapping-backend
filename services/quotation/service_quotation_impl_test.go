@@ -62,7 +62,7 @@ func salesActor(id int) service.Actor {
 
 func draftQuotation(id, ownerId int) models.Quotation {
 	return models.Quotation{
-		Id: id, QuoteNumber: "Q-2026-0001", SalesUserId: ownerId, CreatedByUserId: ownerId,
+		Id: id, QuoteNumber: "001/XI/2026/QT", SalesUserId: ownerId, CreatedByUserId: ownerId,
 		Status: service.StatusDraft, Discount: 50, TaxRate: service.DefaultTaxRate, Version: 1,
 		Selections: []models.QuotationSelection{{
 			Kind: models.SelectionKindPlacement, Mode: models.SelectionModeBuilding, Weeks: 4,

@@ -3,6 +3,7 @@ package quotation
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	"github.com/malikabdulaziz/tmn-backend/models"
 )
@@ -45,8 +46,9 @@ type RepositoryQuotationInterface interface {
 	CreateApproval(ctx context.Context, tx *sql.Tx, approval models.QuotationApproval) error
 	FindApprovals(ctx context.Context, tx *sql.Tx, quotationId int) ([]models.QuotationApproval, error)
 
-	// NextQuoteNumber reserves the next sequential number for a year.
-	NextQuoteNumber(ctx context.Context, tx *sql.Tx, year int) (string, error)
+	// NextQuoteNumber reserves the next number for a quotation created at `at`, in the
+	// form <seq>/<roman month>/<year>/QT. The sequence runs through the year.
+	NextQuoteNumber(ctx context.Context, tx *sql.Tx, at time.Time) (string, error)
 
 	// CountByStatusForOwner backs the sales dashboard counts.
 	CountByStatusForOwner(ctx context.Context, tx *sql.Tx, ownerUserId int) (map[string]int, error)
