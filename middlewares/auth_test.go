@@ -173,6 +173,54 @@ func TestRequireAuth_AcceptsAuthorizationHeader(t *testing.T) {
 	assert.Equal(t, "3", userId)
 }
 
+// "Bearer <jwt>" is the standard form; the scheme is stripped (case-insensitively)
+// before the token reaches Validate.
+func TestRequireAuth_StripsBearerPrefixFromAuthorizationHeader(t *testing.T) {
+	for _, header := range []string{"Bearer " + validToken, "bearer " + validToken, "  BEARER   " + validToken + " "} {
+		t.Run(header, func(t *testing.T) {
+			f := newAuthFixture(t)
+			f.expectUser(3, models.RoleAdmin)
+
+			var userId, role string
+
+			router := httprouter.New()
+			router.PanicHandler = exceptions.RouterPanicHandler
+			router.GET("/protected", f.middleware.RequireAuth(okHandler(&userId, &role)))
+
+			req := httptest.NewRequest(http.MethodGet, "/protected", nil)
+			req.Header.Set("Authorization", header)
+
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, req)
+
+			assert.Equal(t, http.StatusOK, recorder.Code)
+			assert.Equal(t, "3", userId)
+			f.repoAuth.AssertCalled(t, "Validate", validToken)
+		})
+	}
+}
+
+// "Authorization: Bearer " with nothing after it is treated as no token at all.
+func TestRequireAuth_EmptyBearerHeaderIs401(t *testing.T) {
+	f := newAuthFixture(t)
+
+	var userId, role string
+
+	router := httprouter.New()
+	router.PanicHandler = exceptions.RouterPanicHandler
+	router.GET("/protected", f.middleware.RequireAuth(okHandler(&userId, &role)))
+
+	req := httptest.NewRequest(http.MethodGet, "/protected", nil)
+	req.Header.Set("Authorization", "Bearer ")
+
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, req)
+
+	assert.Equal(t, http.StatusUnauthorized, recorder.Code)
+	assert.Empty(t, userId)
+	f.repoAuth.AssertNotCalled(t, "Validate", mock.Anything)
+}
+
 // ---------------------------------------------------------------------------
 // RequirePermission
 // ---------------------------------------------------------------------------

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-playground/validator/v10"
 	"github.com/julienschmidt/httprouter"
@@ -75,8 +76,9 @@ func (m *AuthMiddleware) RequireAuth(next httprouter.Handle) httprouter.Handle {
 			// Cookie found
 			token = cookie.Value
 		} else {
-			// Fallback to Authorization header for backward compatibility
-			token = r.Header.Get("Authorization")
+			// Fallback to Authorization header for backward compatibility. Both the
+			// standard "Bearer <jwt>" form and a raw "<jwt>" are accepted.
+			token = bearerToken(r.Header.Get("Authorization"))
 		}
 
 		if token == "" {
@@ -149,4 +151,19 @@ func (m *AuthMiddleware) resolveRole(ctx context.Context, userId int) string {
 	helpers.PanicIfError(tx.Commit())
 
 	return models.NormalizeRole(user.Role)
+}
+
+// bearerToken strips an optional, case-insensitive "Bearer " scheme from an
+// Authorization header value, so "Bearer <jwt>" and a bare "<jwt>" both work.
+// A scheme with no token after it ("Bearer ") yields "", i.e. no token at all.
+func bearerToken(header string) string {
+	const scheme = "bearer"
+	header = strings.TrimSpace(header)
+	if strings.EqualFold(header, scheme) {
+		return ""
+	}
+	if len(header) > len(scheme) && strings.EqualFold(header[:len(scheme)], scheme) && header[len(scheme)] == ' ' {
+		return strings.TrimSpace(header[len(scheme):])
+	}
+	return header
 }
