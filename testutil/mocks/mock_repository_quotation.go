@@ -3,6 +3,7 @@ package mocks
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	"github.com/malikabdulaziz/tmn-backend/models"
 	repositoriesQuotation "github.com/malikabdulaziz/tmn-backend/repositories/quotation"
@@ -79,8 +80,8 @@ func (m *MockRepositoryQuotation) FindApprovals(ctx context.Context, tx *sql.Tx,
 	return args.Get(0).([]models.QuotationApproval), args.Error(1)
 }
 
-func (m *MockRepositoryQuotation) NextQuoteNumber(ctx context.Context, tx *sql.Tx, year int) (string, error) {
-	args := m.Called(ctx, tx, year)
+func (m *MockRepositoryQuotation) NextQuoteNumber(ctx context.Context, tx *sql.Tx, at time.Time) (string, error) {
+	args := m.Called(ctx, tx, at)
 	return args.String(0), args.Error(1)
 }
 

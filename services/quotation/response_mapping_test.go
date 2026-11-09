@@ -23,7 +23,7 @@ func TestQuotationResponseCarriesEveryFieldItDeclares(t *testing.T) {
 	svc, d, assertMock := newQuotationService(t, true)
 
 	full := models.Quotation{
-		Id: 5, QuoteNumber: "Q-2026-0001",
+		Id: 5, QuoteNumber: "001/XI/2026/QT",
 		SalesUserId: 111, SalesName: "Ayu", CreatedByUserId: 112, CreatedByName: "Rina",
 		CustomerId: 3, CustomerName: "PT Example", BrandId: 4, BrandName: "Kopi Kenangan",
 		RateCardVersionCode: "RC-2026",

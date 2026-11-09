@@ -24,6 +24,12 @@ import (
 // 22 July.
 const DefaultValidityDays = 30
 
+// QuoteNumberLocation is the clock a quotation number's month and year are read on.
+// The server runs on UTC, which would put a quotation created at 06:00 WIB on the
+// 1st into the previous month. Indonesia has no daylight saving, so a fixed UTC+7
+// zone is exact and needs no tzdata in the container image.
+var QuoteNumberLocation = time.FixedZone("WIB", 7*60*60)
+
 type ServiceQuotationImpl struct {
 	DB *sql.DB
 	repositoriesQuotation.RepositoryQuotationInterface
@@ -203,12 +209,16 @@ func (s *ServiceQuotationImpl) Create(ctx context.Context, request webQuotation.
 	s.assertCanCreateFor(ctx, tx, actor, ownerId)
 	s.assertCustomerAndBrand(ctx, tx, request.CustomerId, request.BrandId, ownerId, actor)
 
+	now := time.Now().In(QuoteNumberLocation)
+
 	year := request.CampaignYear
 	if year == 0 {
-		year = time.Now().Year()
+		year = now.Year()
 	}
 
-	number, err := s.RepositoryQuotationInterface.NextQuoteNumber(ctx, tx, year)
+	// The number carries the month and year the quotation was created, in Jakarta
+	// time, not the campaign's.
+	number, err := s.RepositoryQuotationInterface.NextQuoteNumber(ctx, tx, now)
 	helpers.PanicIfError(err)
 
 	validUntil := request.ValidUntil

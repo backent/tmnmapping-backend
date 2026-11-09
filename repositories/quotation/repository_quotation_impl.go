@@ -48,8 +48,10 @@ var quotationSelect = `SELECT q.id, q.quote_number,
 	LEFT JOIN ` + models.RateCardVersionTable + ` rc ON rc.id = q.rate_card_version_id
 	LEFT JOIN ` + models.UserTable + ` au ON au.id = q.required_approver_user_id`
 
+// quote_number sorts by id. As text, 001/XI/2026/QT sorts after 001/I/2027/QT and
+// 1000/… before 999/…; numbers are issued in creation order, so id is their order.
 var quotationAllowedOrderBy = map[string]string{
-	"id": "q.id", "quote_number": "q.quote_number", "status": "q.status",
+	"id": "q.id", "quote_number": "q.id", "status": "q.status",
 	"created_at": "q.created_at", "updated_at": "q.updated_at",
 	"total_net": "q.total_net", "customer_name": "c.name",
 }
@@ -429,22 +431,49 @@ func (r *RepositoryQuotationImpl) FindApprovals(ctx context.Context, tx *sql.Tx,
 	return list, rows.Err()
 }
 
-// NextQuoteNumber produces Q-<year>-<sequence>, sequence counted within the year.
-//
-// It reads the current maximum inside the caller's transaction. Two concurrent
-// submits could still collide, and the unique constraint on quote_number turns that
-// into a visible error rather than a duplicate.
-func (r *RepositoryQuotationImpl) NextQuoteNumber(ctx context.Context, tx *sql.Tx, year int) (string, error) {
-	prefix := fmt.Sprintf("Q-%d-", year)
+// quoteNumberLockKey namespaces the advisory lock NextQuoteNumber takes, so it cannot
+// clash with any other pg_advisory lock in the database. The year is the second key.
+const quoteNumberLockKey = 51540 // "QT"
 
-	var count int
+var romanMonths = [...]string{"I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"}
+
+// FormatQuoteNumber renders <seq>/<roman month>/<year>/QT, e.g. 001/XI/2026/QT.
+// The sequence is padded to three digits and simply grows past 999.
+func FormatQuoteNumber(seq int, month time.Month, year int) string {
+	return fmt.Sprintf("%03d/%s/%d/QT", seq, romanMonths[month-1], year)
+}
+
+// quoteNumberPattern matches every number issued in a year, whatever its month.
+// Numbers in the retired Q-<year>-<seq> format never match, so the new sequence
+// starts at 001 and old numbers keep their own.
+func quoteNumberPattern(year int) string {
+	return fmt.Sprintf(`^[0-9]+/[IVX]+/%d/QT$`, year)
+}
+
+// NextQuoteNumber produces <seq>/<roman month>/<year>/QT. The sequence runs through
+// the year and only the month part follows the calendar: 015/XI/2026/QT is followed
+// by 016/XII/2026/QT, then 001/I/2027/QT.
+//
+// It takes the highest sequence issued, not a count of rows, so deleting a draft
+// never hands out a number that is still in use. A transaction-scoped advisory lock
+// per year makes two concurrent creates wait for each other instead of picking the
+// same number; the unique constraint on quote_number remains as the backstop.
+func (r *RepositoryQuotationImpl) NextQuoteNumber(ctx context.Context, tx *sql.Tx, at time.Time) (string, error) {
+	year := at.Year()
+
+	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1, $2)", quoteNumberLockKey, year); err != nil {
+		return "", err
+	}
+
+	var highest int
 	err := tx.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM "+models.QuotationTable+" WHERE quote_number LIKE $1", prefix+"%").Scan(&count)
+		"SELECT COALESCE(MAX(split_part(quote_number, '/', 1)::int), 0) FROM "+models.QuotationTable+
+			" WHERE quote_number ~ $1", quoteNumberPattern(year)).Scan(&highest)
 	if err != nil {
 		return "", err
 	}
 
-	return fmt.Sprintf("%s%04d", prefix, count+1), nil
+	return FormatQuoteNumber(highest+1, at.Month(), year), nil
 }
 
 // CountByUser backs the guard that stops a user being deleted while quotations still
