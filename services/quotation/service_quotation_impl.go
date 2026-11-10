@@ -17,6 +17,7 @@ import (
 	repositoriesSalesAssignment "github.com/malikabdulaziz/tmn-backend/repositories/salesassignment"
 	repositoriesSalesPackage "github.com/malikabdulaziz/tmn-backend/repositories/salespackage"
 	repositoriesUser "github.com/malikabdulaziz/tmn-backend/repositories/user"
+	servicesSalesAssignment "github.com/malikabdulaziz/tmn-backend/services/salesassignment"
 	webQuotation "github.com/malikabdulaziz/tmn-backend/web/quotation"
 )
 
@@ -24,11 +25,10 @@ import (
 // 22 July.
 const DefaultValidityDays = 30
 
-// QuoteNumberLocation is the clock a quotation number's month and year are read on.
-// The server runs on UTC, which would put a quotation created at 06:00 WIB on the
-// 1st into the previous month. Indonesia has no daylight saving, so a fixed UTC+7
-// zone is exact and needs no tzdata in the container image.
-var QuoteNumberLocation = time.FixedZone("WIB", 7*60*60)
+// QuoteNumberLocation is the clock a quotation number's month and year are read on:
+// WIB, so a quotation created at 06:00 WIB on the 1st is not filed under the previous
+// month by the UTC server.
+var QuoteNumberLocation = helpers.BusinessLocation
 
 type ServiceQuotationImpl struct {
 	DB *sql.DB
@@ -209,7 +209,7 @@ func (s *ServiceQuotationImpl) Create(ctx context.Context, request webQuotation.
 	s.assertCanCreateFor(ctx, tx, actor, ownerId)
 	s.assertCustomerAndBrand(ctx, tx, request.CustomerId, request.BrandId, ownerId, actor)
 
-	now := time.Now().In(QuoteNumberLocation)
+	now := helpers.BusinessNow()
 
 	year := request.CampaignYear
 	if year == 0 {
@@ -260,7 +260,12 @@ func (s *ServiceQuotationImpl) Update(ctx context.Context, request webQuotation.
 	defer helpers.CommitOrRollback(tx)
 
 	existing := s.mustFindEditable(ctx, tx, id, actor)
-	s.assertCustomerAndBrand(ctx, tx, request.CustomerId, request.BrandId, existing.SalesUserId, actor)
+	// The assignment is checked when the quotation moves to another customer or brand,
+	// not on every save: a draft raised while the assignment was live may still be
+	// finished after it expires or is set inactive.
+	if request.CustomerId != existing.CustomerId || request.BrandId != existing.BrandId {
+		s.assertCustomerAndBrand(ctx, tx, request.CustomerId, request.BrandId, existing.SalesUserId, actor)
+	}
 
 	existing.CustomerId = request.CustomerId
 	existing.BrandId = request.BrandId
@@ -389,6 +394,14 @@ func (s *ServiceQuotationImpl) Approve(ctx context.Context, id int, actor Actor)
 		QuotationId: id, Version: quotation.Version, ActorUserId: actor.UserId,
 		ActorRole: actor.Role, Action: models.ApprovalActionApproved,
 	}))
+
+	// An approved quotation keeps the brand with its PIC for another term from today.
+	// Nothing is renewed when the brand has moved to another PIC or the term already
+	// expired: expired assignments are history.
+	today := helpers.BusinessToday()
+	_, err = s.RepositorySalesAssignment.RenewExpiry(ctx, tx, quotation.CustomerId, quotation.BrandId,
+		quotation.SalesUserId, today, servicesSalesAssignment.TermExpiry(today))
+	helpers.PanicIfError(err)
 
 	return toResponse(s.mustFind(ctx, tx, id), nil)
 }

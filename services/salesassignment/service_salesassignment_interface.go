@@ -15,5 +15,7 @@ type ServiceSalesAssignmentInterface interface {
 	Delete(ctx context.Context, id int)
 	Import(ctx context.Context, fileBytes []byte, fileType string) web.ImportResult
 	Export(ctx context.Context, search string) ([]byte, error)
+	// ExpireDue marks every term that ended before today as expired.
+	ExpireDue(ctx context.Context) (int64, error)
 	Template() ([]byte, error)
 }

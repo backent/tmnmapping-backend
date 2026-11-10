@@ -44,6 +44,7 @@ func (c *ControllerSalesAssignmentImpl) FindAll(w http.ResponseWriter, r *http.R
 	web.SetPagination(&request, r)
 	web.SetOrder(&request, r)
 	web.SetSearch(&request, r)
+	request.SetFilters(r.URL.Query())
 
 	list, total := c.service.FindAll(r.Context(), request)
 	pagination := web.Pagination{Take: request.GetTake(), Skip: request.GetSkip(), Total: total}

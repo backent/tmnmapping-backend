@@ -10,6 +10,7 @@ import (
 	"github.com/malikabdulaziz/tmn-backend/injector"
 	servicesBuilding "github.com/malikabdulaziz/tmn-backend/services/building"
 	servicesLOI "github.com/malikabdulaziz/tmn-backend/services/loi"
+	servicesSalesAssignment "github.com/malikabdulaziz/tmn-backend/services/salesassignment"
 )
 
 func main() {
@@ -51,6 +52,10 @@ func main() {
 
 	loiService := injector.InitializeLOIService()
 	servicesLOI.StartLOISyncScheduler(loiService, helpers.Logger, syncInterval)
+
+	// Mark sales assignments whose 3-month term ended as expired, daily at 00:05 WIB
+	servicesSalesAssignment.StartAssignmentExpiryScheduler(
+		injector.InitializeSalesAssignmentService(), helpers.Logger)
 
 	// Create HTTP server
 	server := http.Server{

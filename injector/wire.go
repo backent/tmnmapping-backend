@@ -269,3 +269,15 @@ func InitializeLOIService() servicesLOI.ServiceLOIInterface {
 	)
 	return nil
 }
+
+func InitializeSalesAssignmentService() servicesSalesAssignment.ServiceSalesAssignmentInterface {
+	wire.Build(
+		libs.NewDatabase,
+		repositoriesSalesAssignment.NewRepositorySalesAssignmentImpl,
+		repositoriesCustomer.NewRepositoryCustomerImpl,
+		repositoriesBrandAdv.NewRepositoryBrandImpl,
+		repositoriesUser.NewRepositoryUserImpl,
+		servicesSalesAssignment.NewServiceSalesAssignmentImpl,
+	)
+	return nil
+}

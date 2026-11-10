@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"testing"
 
+	"github.com/malikabdulaziz/tmn-backend/helpers"
 	"github.com/malikabdulaziz/tmn-backend/models"
 	service "github.com/malikabdulaziz/tmn-backend/services/salesassignment"
 	"github.com/malikabdulaziz/tmn-backend/spreadsheets"
@@ -35,6 +36,9 @@ func newService(t *testing.T) (service.ServiceSalesAssignmentInterface, deps, fu
 
 	sqlMock.ExpectBegin()
 	sqlMock.ExpectCommit()
+
+	// Every write first marks the terms that ended; most tests do not care.
+	d.assignment.On("ExpireDue", mock.Anything, mock.Anything, mock.Anything).Return(int64(0), nil).Maybe()
 
 	svc := service.NewServiceSalesAssignmentImpl(db, d.assignment, d.customer, d.brand, d.user)
 
@@ -93,18 +97,24 @@ func TestImport_CreatesAssignment(t *testing.T) {
 	assert.True(t, result.Imported)
 	assert.Equal(t, 1, result.Created)
 	assert.Equal(t, 5, captured.SalesUserId)
-	assert.Equal(t, "2026-01-15", captured.RegistrationDate)
+	// The sheet's dates are ignored: the system registers it today.
+	today := helpers.BusinessToday()
+	assert.Equal(t, today, captured.RegistrationDate)
+	assert.Equal(t, service.TermExpiry(today), captured.ExpiryDate)
 	assertMock()
 }
 
-// Re-uploading a pair reassigns it: the table allows one PIC per customer+brand.
+// Re-uploading a live pair under another PIC hands it over; the term carries on.
 func TestImport_ReassignsExistingPair(t *testing.T) {
 	svc, d, assertMock := newService(t)
 	d.stubResolves()
 
 	d.assignment.On("FindByCustomerAndBrand", mock.Anything, mock.Anything, 1, 10).
-		Return(models.SalesAssignment{Id: 42}, nil)
+		Return(models.SalesAssignment{Id: 42, CustomerId: 1, BrandId: 10, SalesUserId: 9,
+			Status: models.StatusActive, RegistrationDate: "2026-10-01", ExpiryDate: "2027-01-01"}, nil)
+	var captured models.SalesAssignment
 	d.assignment.On("Update", mock.Anything, mock.Anything, mock.AnythingOfType("models.SalesAssignment")).
+		Run(func(args mock.Arguments) { captured = args.Get(2).(models.SalesAssignment) }).
 		Return(models.SalesAssignment{Id: 42}, nil)
 
 	result := svc.Import(context.Background(), csv(
@@ -115,6 +125,10 @@ func TestImport_ReassignsExistingPair(t *testing.T) {
 	assert.True(t, result.Imported)
 	assert.Equal(t, 1, result.Updated)
 	assert.Equal(t, 0, result.Created)
+	assert.Equal(t, 42, captured.Id)
+	assert.Equal(t, 5, captured.SalesUserId)
+	assert.Equal(t, "2026-10-01", captured.RegistrationDate)
+	assert.Equal(t, "2027-01-01", captured.ExpiryDate)
 	assertMock()
 }
 
@@ -161,14 +175,13 @@ func TestImport_RejectsUnknownUsername(t *testing.T) {
 	assertMock()
 }
 
-// Excel writes a date cell as a timestamp, not as YYYY-MM-DD.
-func TestImport_AcceptsExcelStyleDates(t *testing.T) {
+// A new row is registered today even when the sheet carries a date.
+func TestImport_RegistersNewRowsToday(t *testing.T) {
 	svc, d, assertMock := newService(t)
 	d.stubResolves()
 
 	d.assignment.On("FindByCustomerAndBrand", mock.Anything, mock.Anything, 1, 10).
 		Return(models.SalesAssignment{}, sql.ErrNoRows)
-
 	var captured models.SalesAssignment
 	d.assignment.On("Create", mock.Anything, mock.Anything, mock.AnythingOfType("models.SalesAssignment")).
 		Run(func(args mock.Arguments) { captured = args.Get(2).(models.SalesAssignment) }).
@@ -176,26 +189,13 @@ func TestImport_AcceptsExcelStyleDates(t *testing.T) {
 
 	result := svc.Import(context.Background(), csv(
 		"Customer Code,Brand Code,Sales Username,Registration Date",
-		"CUST-001,BRND-001,sales1,2026-01-15 00:00:00",
+		"CUST-001,BRND-001,sales1,2020-01-15 00:00:00",
 	), "csv")
 
+	today := helpers.BusinessToday()
 	assert.True(t, result.Imported)
-	assert.Equal(t, "2026-01-15", captured.RegistrationDate)
-	assertMock()
-}
-
-func TestImport_RejectsExpiryBeforeRegistration(t *testing.T) {
-	svc, d, assertMock := newService(t)
-	d.stubResolves()
-
-	result := svc.Import(context.Background(), csv(
-		"Customer Code,Brand Code,Sales Username,Registration Date,Expiry Date",
-		"CUST-001,BRND-001,sales1,2026-12-31,2026-01-01",
-	), "csv")
-
-	assert.False(t, result.Imported)
-	require.Len(t, result.Errors, 1)
-	assert.Contains(t, result.Errors[0].Message, "cannot be earlier than")
+	assert.Equal(t, today, captured.RegistrationDate)
+	assert.Equal(t, service.TermExpiry(today), captured.ExpiryDate)
 	assertMock()
 }
 

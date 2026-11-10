@@ -55,12 +55,20 @@ func (s *ServiceSalesAssignmentImpl) Create(ctx context.Context, request webSale
 	helpers.PanicIfError(err)
 	defer helpers.CommitOrRollback(tx)
 
+	today := helpers.BusinessToday()
 	s.assertReferencesValid(ctx, tx, request.CustomerId, request.BrandId, request.SalesUserId)
+
+	// A pair whose term ended today has not been marked by the daily job yet. Marking
+	// it here frees the pair for this new assignment instead of refusing it.
+	_, err = s.RepositorySalesAssignmentInterface.ExpireDue(ctx, tx, today)
+	helpers.PanicIfError(err)
 	s.assertPairFree(ctx, tx, request.CustomerId, request.BrandId, 0)
 
+	// The registration date is the day the assignment is created, and the term runs
+	// from it. Neither is accepted from the caller, so no edit can lengthen a term.
 	created, err := s.RepositorySalesAssignmentInterface.Create(ctx, tx, models.SalesAssignment{
 		CustomerId: request.CustomerId, BrandId: request.BrandId, SalesUserId: request.SalesUserId,
-		Status: request.Status, RegistrationDate: request.RegistrationDate, ExpiryDate: request.ExpiryDate,
+		Status: request.Status, RegistrationDate: today, ExpiryDate: TermExpiry(today),
 	})
 	helpers.PanicIfError(err)
 
@@ -72,16 +80,24 @@ func (s *ServiceSalesAssignmentImpl) FindAll(ctx context.Context, request webSal
 	helpers.PanicIfError(err)
 	defer helpers.CommitOrRollback(tx)
 
+	today := helpers.BusinessToday()
+	filter := repositoriesSalesAssignment.ListFilter{
+		Search: request.GetSearch(), SalesUserId: request.GetSalesUserId(), Status: request.GetStatus(),
+	}
+	if request.GetUsable() {
+		filter.UsableOn = today
+	}
+
 	list, err := s.RepositorySalesAssignmentInterface.FindAll(ctx, tx, request.GetTake(), request.GetSkip(),
-		request.GetOrderBy(), request.GetOrderDirection(), request.GetSearch())
+		request.GetOrderBy(), request.GetOrderDirection(), filter)
 	helpers.PanicIfError(err)
 
-	total, err := s.RepositorySalesAssignmentInterface.CountAll(ctx, tx, request.GetSearch())
+	total, err := s.RepositorySalesAssignmentInterface.CountAll(ctx, tx, filter)
 	helpers.PanicIfError(err)
 
 	responses := make([]webSalesAssignment.SalesAssignmentResponse, len(list))
 	for i, item := range list {
-		responses[i] = assignmentToResponse(item)
+		responses[i] = assignmentToResponse(item, today)
 	}
 
 	return responses, total
@@ -106,15 +122,18 @@ func (s *ServiceSalesAssignmentImpl) Update(ctx context.Context, request webSale
 	}
 	helpers.PanicIfError(err)
 
+	today := helpers.BusinessToday()
+	assertNotFrozen(existing, today)
+
 	s.assertReferencesValid(ctx, tx, request.CustomerId, request.BrandId, request.SalesUserId)
 	s.assertPairFree(ctx, tx, request.CustomerId, request.BrandId, id)
 
+	// Registration and expiry dates are left as they are: only an approved quotation
+	// moves the expiry. A new PIC takes over the remaining term.
+	existing.SalesUserId = request.SalesUserId
 	existing.CustomerId = request.CustomerId
 	existing.BrandId = request.BrandId
-	existing.SalesUserId = request.SalesUserId
 	existing.Status = request.Status
-	existing.RegistrationDate = request.RegistrationDate
-	existing.ExpiryDate = request.ExpiryDate
 
 	_, err = s.RepositorySalesAssignmentInterface.Update(ctx, tx, existing)
 	helpers.PanicIfError(err)
@@ -127,13 +146,33 @@ func (s *ServiceSalesAssignmentImpl) Delete(ctx context.Context, id int) {
 	helpers.PanicIfError(err)
 	defer helpers.CommitOrRollback(tx)
 
-	_, err = s.RepositorySalesAssignmentInterface.FindById(ctx, tx, id)
+	existing, err := s.RepositorySalesAssignmentInterface.FindById(ctx, tx, id)
 	if err == sql.ErrNoRows {
 		panic(exceptions.NewNotFoundError("sales assignment not found"))
 	}
 	helpers.PanicIfError(err)
 
+	assertNotFrozen(existing, helpers.BusinessToday())
+
 	helpers.PanicIfError(s.RepositorySalesAssignmentInterface.Delete(ctx, tx, id))
+}
+
+// ExpireDue marks every term that ended before today (WIB) as expired. The daily
+// scheduler calls it; it returns how many assignments it marked.
+func (s *ServiceSalesAssignmentImpl) ExpireDue(ctx context.Context) (count int64, err error) {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+			return
+		}
+		err = tx.Commit()
+	}()
+
+	return s.RepositorySalesAssignmentInterface.ExpireDue(ctx, tx, helpers.BusinessToday())
 }
 
 func (s *ServiceSalesAssignmentImpl) Template() ([]byte, error) {
@@ -147,7 +186,8 @@ func (s *ServiceSalesAssignmentImpl) Export(ctx context.Context, search string) 
 	}
 	defer helpers.CommitOrRollback(tx)
 
-	list, err := s.RepositorySalesAssignmentInterface.FindAll(ctx, tx, 100000, 0, "customer_name", "ASC", search)
+	list, err := s.RepositorySalesAssignmentInterface.FindAll(ctx, tx, 100000, 0, "customer_name", "ASC",
+		repositoriesSalesAssignment.ListFilter{Search: search})
 	if err != nil {
 		return nil, err
 	}
@@ -190,11 +230,16 @@ func (s *ServiceSalesAssignmentImpl) Import(ctx context.Context, fileBytes []byt
 	helpers.PanicIfError(err)
 	defer helpers.CommitOrRollback(tx)
 
+	// Mark terms that ended before comparing against the live rows, so a brand whose
+	// term just ran out gets a new assignment rather than an update to history.
+	today := helpers.BusinessToday()
+	_, err = s.RepositorySalesAssignmentInterface.ExpireDue(ctx, tx, today)
+	helpers.PanicIfError(err)
+
 	result := web.NewImportResult()
 	type pending struct {
 		assignment models.SalesAssignment
 		existing   bool
-		id         int
 	}
 	var queue []pending
 	seenPairs := map[string]int{}
@@ -206,11 +251,10 @@ func (s *ServiceSalesAssignmentImpl) Import(ctx context.Context, fileBytes []byt
 		brandCode := spreadsheets.ColValue(row, colMap, "brand_code")
 		username := spreadsheets.ColValue(row, colMap, "sales_username")
 		status := strings.ToLower(spreadsheets.ColValue(row, colMap, "status"))
-		registration := spreadsheets.ColValue(row, colMap, "registration_date")
-		expiry := spreadsheets.ColValue(row, colMap, "expiry_date")
+		// Registration Date and Expiry Date are in the template only so an export can be
+		// re-imported. The system owns both, so whatever the sheet says is ignored.
 
-		if customerCode == "" && brandCode == "" && username == "" && status == "" &&
-			registration == "" && expiry == "" {
+		if customerCode == "" && brandCode == "" && username == "" && status == "" {
 			continue
 		}
 		result.Rows++
@@ -225,22 +269,6 @@ func (s *ServiceSalesAssignmentImpl) Import(ctx context.Context, fileBytes []byt
 		}
 		if !models.IsValidMasterDataStatus(status) {
 			result.AddError(rowNumber, "Status", status, "Status must be active or inactive")
-			continue
-		}
-
-		registration, err = normalizeDate(registration)
-		if err != nil {
-			result.AddError(rowNumber, "Registration Date", registration, "Use the format YYYY-MM-DD")
-			continue
-		}
-		expiry, err = normalizeDate(expiry)
-		if err != nil {
-			result.AddError(rowNumber, "Expiry Date", expiry, "Use the format YYYY-MM-DD")
-			continue
-		}
-		if registration != "" && expiry != "" && expiry < registration {
-			result.AddError(rowNumber, "Expiry Date", expiry,
-				"Expiry Date cannot be earlier than Registration Date")
 			continue
 		}
 
@@ -281,16 +309,20 @@ func (s *ServiceSalesAssignmentImpl) Import(ctx context.Context, fileBytes []byt
 		}
 		helpers.PanicIfError(err)
 
-		item := pending{assignment: models.SalesAssignment{
-			CustomerId: customer.Id, BrandId: brand.Id, SalesUserId: user.Id,
-			Status: status, RegistrationDate: registration, ExpiryDate: expiry,
-		}}
-
+		var item pending
 		existing, err := s.RepositorySalesAssignmentInterface.FindByCustomerAndBrand(ctx, tx, customer.Id, brand.Id)
-		if err == nil {
-			item.existing = true
-			item.id = existing.Id
-		} else if err != sql.ErrNoRows {
+		switch {
+		case err == nil:
+			// Re-uploading a live pair changes its PIC and status, never its term.
+			existing.SalesUserId = user.Id
+			existing.Status = status
+			item = pending{assignment: existing, existing: true}
+		case err == sql.ErrNoRows:
+			item = pending{assignment: models.SalesAssignment{
+				CustomerId: customer.Id, BrandId: brand.Id, SalesUserId: user.Id,
+				Status: status, RegistrationDate: today, ExpiryDate: TermExpiry(today),
+			}}
+		default:
 			helpers.PanicIfError(err)
 		}
 
@@ -303,7 +335,6 @@ func (s *ServiceSalesAssignmentImpl) Import(ctx context.Context, fileBytes []byt
 
 	for _, item := range queue {
 		if item.existing {
-			item.assignment.Id = item.id
 			_, err := s.RepositorySalesAssignmentInterface.Update(ctx, tx, item.assignment)
 			helpers.PanicIfError(err)
 			result.Updated++
@@ -327,7 +358,7 @@ func (s *ServiceSalesAssignmentImpl) responseById(ctx context.Context, tx *sql.T
 	}
 	helpers.PanicIfError(err)
 
-	return assignmentToResponse(found)
+	return assignmentToResponse(found, helpers.BusinessToday())
 }
 
 func (s *ServiceSalesAssignmentImpl) assertReferencesValid(ctx context.Context, tx *sql.Tx, customerId, brandId, salesUserId int) {
@@ -367,6 +398,23 @@ func (s *ServiceSalesAssignmentImpl) assertPairFree(ctx context.Context, tx *sql
 	}
 }
 
+// assertNotFrozen refuses to change an expired assignment. It is kept as the record of
+// who held the brand and when; the brand gets a new assignment instead.
+func assertNotFrozen(a models.SalesAssignment, today string) {
+	if a.IsFrozen(today) {
+		panic(exceptions.NewBadRequestError("this assignment expired on " + a.ExpiryDate +
+			" and is kept as history, so it cannot be changed or deleted. Create a new assignment for this brand instead"))
+	}
+}
+
+// TermExpiry is the last day of a term that starts on `start` (YYYY-MM-DD).
+func TermExpiry(start string) string {
+	parsed, err := time.Parse(dateLayout, start)
+	helpers.PanicIfError(err)
+
+	return helpers.AddMonthsClamped(parsed, models.AssignmentTermMonths).Format(dateLayout)
+}
+
 // normalizeDate accepts YYYY-MM-DD, and also the RFC3339 timestamps Excel produces
 // when a cell is formatted as a date rather than text.
 func normalizeDate(value string) (string, error) {
@@ -392,12 +440,13 @@ func formatDate(value string) string {
 	return normalized
 }
 
-func assignmentToResponse(a models.SalesAssignment) webSalesAssignment.SalesAssignmentResponse {
+func assignmentToResponse(a models.SalesAssignment, today string) webSalesAssignment.SalesAssignmentResponse {
 	return webSalesAssignment.SalesAssignmentResponse{
 		Id: a.Id, CustomerId: a.CustomerId, CustomerCode: a.CustomerCode, CustomerName: a.CustomerName,
 		BrandId: a.BrandId, BrandCode: a.BrandCode, BrandName: a.BrandName,
 		SalesUserId: a.SalesUserId, SalesUsername: a.SalesUsername, SalesName: a.SalesName,
 		Status: a.Status, RegistrationDate: formatDate(a.RegistrationDate),
-		ExpiryDate: formatDate(a.ExpiryDate), CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
+		ExpiryDate: formatDate(a.ExpiryDate), IsExpired: a.IsFrozen(today), ExpiredAt: a.ExpiredAt,
+		CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
 	}
 }

@@ -137,9 +137,19 @@ func (s *ServiceQuotationImpl) assertCustomerAndBrand(ctx context.Context, tx *s
 
 	assignment, err := s.RepositorySalesAssignment.FindByCustomerAndBrand(ctx, tx, customerId, brandId)
 	if err == sql.ErrNoRows {
-		panic(exceptions.NewBadRequestError("that brand has no sales PIC assigned, so it cannot be quoted yet"))
+		panic(exceptions.NewBadRequestError(
+			"that brand has no current sales PIC (an expired assignment does not count), so it cannot be quoted"))
 	}
 	helpers.PanicIfError(err)
+
+	today := helpers.BusinessToday()
+	if assignment.TermEnded(today) {
+		panic(exceptions.NewBadRequestError("that brand's sales assignment expired on " + assignment.ExpiryDate +
+			", so it cannot be quoted until an admin creates a new assignment"))
+	}
+	if !assignment.IsUsable(today) {
+		panic(exceptions.NewBadRequestError("that brand's sales assignment is inactive, so it cannot be quoted"))
+	}
 
 	// Admin can quote anything; everyone else must own the assignment.
 	if actor.Role != models.RoleAdmin && assignment.SalesUserId != ownerId {
