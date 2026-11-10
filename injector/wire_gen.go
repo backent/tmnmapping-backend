@@ -184,6 +184,16 @@ func InitializeLOIService() loi.ServiceLOIInterface {
 	return serviceLOIInterface
 }
 
+func InitializeSalesAssignmentService() salesassignment2.ServiceSalesAssignmentInterface {
+	db := libs.NewDatabase()
+	repositorySalesAssignmentInterface := salesassignment.NewRepositorySalesAssignmentImpl()
+	repositoryCustomerInterface := customer.NewRepositoryCustomerImpl()
+	repositoryBrandInterface := brand.NewRepositoryBrandImpl()
+	repositoryUserInterface := user.NewRepositoryUserImpl()
+	serviceSalesAssignmentInterface := salesassignment2.NewServiceSalesAssignmentImpl(db, repositorySalesAssignmentInterface, repositoryCustomerInterface, repositoryBrandInterface, repositoryUserInterface)
+	return serviceSalesAssignmentInterface
+}
+
 // wire.go:
 
 var authSet = wire.NewSet(auth.NewRepositoryAuthJWTImpl, user.NewRepositoryUserImpl, auth2.NewServiceAuthImpl, auth3.NewControllerAuthImpl)

@@ -17,14 +17,14 @@ var TemplateColumns = []spreadsheets.SheetColumn{
 	},
 	{
 		Key: "status", Header: "Status", Required: false, Example: "active",
-		Note: "active or inactive. Defaults to active when left blank.",
+		Note: "active or inactive. Defaults to active when left blank. Expired assignments cannot be imported over; a new row is created instead.",
 	},
 	{
-		Key: "registration_date", Header: "Registration Date", Required: false, Example: "2026-01-15",
-		Note: "Optional. Format YYYY-MM-DD.",
+		Key: "registration_date", Header: "Registration Date", Required: false, Example: "",
+		Note: "Ignored on import. Set by the system to the day the assignment is created; the PIC holds the brand for 3 months from it.",
 	},
 	{
-		Key: "expiry_date", Header: "Expiry Date", Required: false, Example: "2026-12-31",
-		Note: "Optional. Format YYYY-MM-DD. Must not be earlier than the registration date.",
+		Key: "expiry_date", Header: "Expiry Date", Required: false, Example: "",
+		Note: "Ignored on import. Set by the system: 3 months after the registration date, renewed for 3 months whenever a quotation for this brand is approved.",
 	},
 }

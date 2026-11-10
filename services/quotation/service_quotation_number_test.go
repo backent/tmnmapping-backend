@@ -21,7 +21,7 @@ func stopAtNumber(d svcDeps, matcher interface{}) {
 	d.customer.On("FindById", mock.Anything, mock.Anything, 1).Return(models.Customer{Id: 1}, nil)
 	d.brand.On("FindById", mock.Anything, mock.Anything, 2).Return(models.Brand{Id: 2, CustomerId: 1}, nil)
 	d.assignment.On("FindByCustomerAndBrand", mock.Anything, mock.Anything, 1, 2).
-		Return(models.SalesAssignment{CustomerId: 1, SalesUserId: 7}, nil)
+		Return(usableAssignment(7), nil)
 	d.quotation.On("NextQuoteNumber", mock.Anything, mock.Anything, matcher).
 		Return("", errors.New("stop"))
 }
