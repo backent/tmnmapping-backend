@@ -39,6 +39,10 @@ func (c *ControllerUserImpl) FindAll(w http.ResponseWriter, r *http.Request, p h
 	helpers.ReturnReponseJSON(w, web.WebResponse{Status: "OK", Code: http.StatusOK, Data: list, Extras: pagination})
 }
 
+func (c *ControllerUserImpl) QuotationOwners(w http.ResponseWriter, r *http.Request, p httprouter.Params) {
+	helpers.ReturnReponseJSON(w, web.WebResponse{Status: "OK", Code: http.StatusOK, Data: c.service.QuotationOwners(r.Context())})
+}
+
 func (c *ControllerUserImpl) FindById(w http.ResponseWriter, r *http.Request, p httprouter.Params) {
 	id, err := strconv.Atoi(p.ByName("id"))
 	if err != nil {

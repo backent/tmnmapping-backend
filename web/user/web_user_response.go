@@ -14,3 +14,13 @@ type UserResponse struct {
 	CreatedAt           string `json:"created_at"`
 	UpdatedAt           string `json:"updated_at"`
 }
+
+// QuotationOwnerResponse is the little a picker needs to name a sales owner or PIC.
+// It is deliberately not UserResponse: whoever picks an owner has no business seeing
+// the rest of the account.
+type QuotationOwnerResponse struct {
+	Id       int    `json:"id"`
+	Username string `json:"username"`
+	Name     string `json:"name"`
+	Role     string `json:"role"`
+}

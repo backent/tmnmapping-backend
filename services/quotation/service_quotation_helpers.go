@@ -27,11 +27,11 @@ func (s *ServiceQuotationImpl) mustFind(ctx context.Context, tx *sql.Tx, id int)
 }
 
 // assertCanRead: the owner, the assigned approver, anyone who has already acted on
-// it, and admin. Nobody else reads someone else's pipeline.
+// it, and a quotation admin (admin, sales admin). Nobody else reads someone else's pipeline.
 func (s *ServiceQuotationImpl) assertCanRead(
 	quotation models.Quotation, approvals []models.QuotationApproval, actor Actor,
 ) {
-	if actor.Role == models.RoleAdmin ||
+	if IsQuotationAdmin(actor.Role) ||
 		quotation.SalesUserId == actor.UserId ||
 		quotation.CreatedByUserId == actor.UserId ||
 		(quotation.RequiredApproverUserId != 0 && quotation.RequiredApproverUserId == actor.UserId) {
@@ -52,12 +52,12 @@ func (s *ServiceQuotationImpl) assertCanRead(
 }
 
 // mustFindEditable enforces the two rules that govern every write: only the owner
-// (or the proxy who entered it, or an admin) may change a quotation, and only while
+// (or the proxy who entered it, or a quotation admin) may change a quotation, and only while
 // it is a draft or has been returned.
 func (s *ServiceQuotationImpl) mustFindEditable(ctx context.Context, tx *sql.Tx, id int, actor Actor) models.Quotation {
 	quotation := s.mustFind(ctx, tx, id)
 
-	if actor.Role != models.RoleAdmin &&
+	if !IsQuotationAdmin(actor.Role) &&
 		quotation.SalesUserId != actor.UserId &&
 		quotation.CreatedByUserId != actor.UserId {
 		panic(exceptions.NewForbidden("this quotation belongs to someone else"))
@@ -105,7 +105,7 @@ func (s *ServiceQuotationImpl) assertCanCreateFor(ctx context.Context, tx *sql.T
 	}
 
 	// Entering on behalf of someone else.
-	if actor.Role == models.RoleAdmin {
+	if IsQuotationAdmin(actor.Role) {
 		return
 	}
 
@@ -151,8 +151,8 @@ func (s *ServiceQuotationImpl) assertCustomerAndBrand(ctx context.Context, tx *s
 		panic(exceptions.NewBadRequestError("that brand's sales assignment is inactive, so it cannot be quoted"))
 	}
 
-	// Admin can quote anything; everyone else must own the assignment.
-	if actor.Role != models.RoleAdmin && assignment.SalesUserId != ownerId {
+	// A quotation admin (admin, sales admin) can quote any brand; everyone else must own the assignment.
+	if !IsQuotationAdmin(actor.Role) && assignment.SalesUserId != ownerId {
 		panic(exceptions.NewForbidden("that customer and brand are assigned to a different sales owner"))
 	}
 }

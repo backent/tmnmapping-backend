@@ -485,6 +485,12 @@ func NewRouter(
 		loggingMiddleware.Log(
 			authMiddleware.RequireAuth(authMiddleware.RequirePermission(models.PermissionUsersManage)(controllersUser.Delete))))
 
+	// Who may own a quotation or hold a brand: names only, for the sales owner and PIC
+	// pickers. Sales admin needs it without being able to read user accounts.
+	router.GET("/quotation-owners",
+		loggingMiddleware.Log(
+			authMiddleware.RequireAuth(authMiddleware.RequirePermission(models.PermissionQuotationsAdmin)(controllersUser.QuotationOwners))))
+
 	// Customer routes
 	router.GET("/customers",
 		loggingMiddleware.Log(

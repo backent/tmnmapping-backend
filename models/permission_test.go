@@ -33,7 +33,10 @@ func TestPermissions_NamingConvention(t *testing.T) {
 	// pays for it. It is the first permission that gates COLUMNS rather than a route:
 	// building_projects holds the name and status everyone reads in the same row as
 	// the landlord rental only finance may read.
-	allowedSuffixes := []string{".view", ".manage", ".screen", ".publish", ".approve", ".finance"}
+	// .admin exists because administering quotations as a whole (every pipeline, any
+	// owner, any brand) is not a write to one record: the service checks it in place
+	// of a role.
+	allowedSuffixes := []string{".view", ".manage", ".screen", ".publish", ".approve", ".finance", ".admin"}
 
 	for permission := range models.Permissions {
 		matched := false
@@ -80,9 +83,62 @@ func TestPermissions_WritesAreAdminOnly(t *testing.T) {
 			continue
 		}
 
+		// Sales admin is admin for the quotation side (2026-11-11).
+		if quotationAdministration[permission] {
+			assert.Equal(t, []string{models.RoleAdmin, models.RoleSalesAdmin}, roles,
+				"%q should be admin and sales admin only", permission)
+			continue
+		}
+
 		assert.Equal(t, []string{models.RoleAdmin}, roles,
 			"%q should be admin-only", permission)
 	}
+}
+
+// quotationAdministration is every admin-only write that sales admin also holds.
+var quotationAdministration = map[string]bool{
+	models.PermissionSalesAssignmentsManage: true,
+	models.PermissionRateCardsManage:        true,
+	models.PermissionRateCardsPublish:       true,
+}
+
+// Sales admin is admin for everything quotation-related, short of approving, and
+// holds nothing outside quotations that sales does not.
+func TestSalesAdminAdministersQuotations(t *testing.T) {
+	for _, permission := range []string{
+		models.PermissionQuotationsAdmin,
+		models.PermissionQuotationsView,
+		models.PermissionQuotationsManage,
+		models.PermissionSalesAssignmentsManage,
+		models.PermissionCustomersManage,
+		models.PermissionBrandsManage,
+		models.PermissionSalesPackagesManage,
+		models.PermissionBuildingPricesManage,
+		models.PermissionRateCardsManage,
+		models.PermissionRateCardsPublish,
+		models.PermissionAdvertiserScreen,
+	} {
+		assert.True(t, models.RoleCan(models.RoleSalesAdmin, permission), "sales admin should hold %q", permission)
+	}
+
+	for _, permission := range []string{
+		models.PermissionQuotationsApprove,
+		models.PermissionUsersView,
+		models.PermissionUsersManage,
+		models.PermissionBuildingsManage,
+		models.PermissionBuildingProjectsManage,
+		models.PermissionBuildingProjectsFinance,
+		models.PermissionPOIsManage,
+		models.PermissionMasterDataManage,
+		models.PermissionMasterDataScreen,
+	} {
+		assert.False(t, models.RoleCan(models.RoleSalesAdmin, permission), "sales admin should NOT hold %q", permission)
+	}
+}
+
+// Only admin and sales admin administer quotations; approvers and sales do not.
+func TestQuotationsAdminIsAdminAndSalesAdminOnly(t *testing.T) {
+	assert.Equal(t, []string{models.RoleAdmin, models.RoleSalesAdmin}, models.Permissions[models.PermissionQuotationsAdmin])
 }
 
 // Sales maintains the commercial master data it needs to raise a quotation. This

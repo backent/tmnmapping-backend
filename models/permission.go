@@ -81,6 +81,12 @@ const (
 	// Acting on an approval is separate: only the three approver roles may.
 	PermissionQuotationsApprove = "quotations.approve"
 
+	// Administering quotations as a whole, as opposed to one's own pipeline: reading
+	// every quotation, entering one for any sales owner, and quoting any brand whatever
+	// its PIC. The quotation service checks it; the frontend reads it to offer the
+	// sales owner picker. Approval is not part of it.
+	PermissionQuotationsAdmin = "quotations.admin"
+
 	// Navigation-only permissions. No route enforces these; they decide which
 	// sections the frontend shows. They live here so that the whole policy is
 	// readable in one file, and so the frontend does not need a second copy of it.
@@ -110,7 +116,7 @@ var Permissions = map[string][]string{
 	PermissionPOIsManage: {RoleAdmin},
 
 	PermissionSalesPackagesView:   Roles,
-	PermissionSalesPackagesManage: {RoleAdmin, RoleSales},
+	PermissionSalesPackagesManage: {RoleAdmin, RoleSalesAdmin, RoleSales},
 
 	PermissionBuildingRestrictionsView:   Roles,
 	PermissionBuildingRestrictionsManage: {RoleAdmin},
@@ -130,20 +136,22 @@ var Permissions = map[string][]string{
 	PermissionUsersManage: {RoleAdmin},
 
 	PermissionCustomersView:   Roles,
-	PermissionCustomersManage: {RoleAdmin, RoleSales},
+	PermissionCustomersManage: {RoleAdmin, RoleSalesAdmin, RoleSales},
 
 	PermissionBrandsView:   Roles,
-	PermissionBrandsManage: {RoleAdmin, RoleSales},
+	PermissionBrandsManage: {RoleAdmin, RoleSalesAdmin, RoleSales},
 
-	PermissionSalesAssignmentsView:   Roles,
-	PermissionSalesAssignmentsManage: {RoleAdmin},
+	PermissionSalesAssignmentsView: Roles,
+	// Who holds which brand decides who may quote it, so it is administered, not
+	// self-served: admin and sales admin only.
+	PermissionSalesAssignmentsManage: {RoleAdmin, RoleSalesAdmin},
 
 	PermissionRateCardsView:    Roles,
-	PermissionRateCardsManage:  {RoleAdmin},
-	PermissionRateCardsPublish: {RoleAdmin},
+	PermissionRateCardsManage:  {RoleAdmin, RoleSalesAdmin},
+	PermissionRateCardsPublish: {RoleAdmin, RoleSalesAdmin},
 
 	PermissionBuildingPricesView:   Roles,
-	PermissionBuildingPricesManage: {RoleAdmin, RoleSales},
+	PermissionBuildingPricesManage: {RoleAdmin, RoleSalesAdmin, RoleSales},
 
 	PermissionBuildingProjectsView:   Roles,
 	PermissionBuildingProjectsManage: {RoleAdmin},
@@ -160,9 +168,12 @@ var Permissions = map[string][]string{
 	// hierarchy, not system administration.
 	PermissionQuotationsApprove: {RoleHeadOfSales, RoleHeadOfBusinessControl, RoleCEO},
 
+	// Sales admin is admin for everything quotation-related, short of approving.
+	PermissionQuotationsAdmin: {RoleAdmin, RoleSalesAdmin},
+
 	PermissionMasterDataScreen:           {RoleAdmin},
 	PermissionBuildingRestrictionsScreen: {RoleAdmin},
-	PermissionAdvertiserScreen:           {RoleAdmin},
+	PermissionAdvertiserScreen:           {RoleAdmin, RoleSalesAdmin},
 }
 
 // RoleCan reports whether role holds permission.

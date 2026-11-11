@@ -141,7 +141,7 @@ func (s *ServiceQuotationImpl) scopeFor(request webQuotation.QuotationRequestFin
 		scope.AwaitingApprovalByUserId = actor.UserId
 	case request.Mine:
 		scope.OwnedByUserId = actor.UserId
-	case actor.Role == models.RoleAdmin:
+	case IsQuotationAdmin(actor.Role):
 		// unrestricted
 	default:
 		scope.OwnedByUserId = actor.UserId

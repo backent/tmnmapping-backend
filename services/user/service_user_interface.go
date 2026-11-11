@@ -15,4 +15,7 @@ type ServiceUserInterface interface {
 	FindById(ctx context.Context, id int) webUser.UserResponse
 	Update(ctx context.Context, request webUser.UpdateUserRequest, id int, actorId int) webUser.UserResponse
 	Delete(ctx context.Context, id int, actorId int)
+	// QuotationOwners lists who may own a quotation or be a brand's PIC, for the
+	// pickers in the quotation wizard and the sales assignment form.
+	QuotationOwners(ctx context.Context) []webUser.QuotationOwnerResponse
 }

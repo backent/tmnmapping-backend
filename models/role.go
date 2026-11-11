@@ -3,8 +3,12 @@ package models
 // Role vocabulary for the sales quotation workflow.
 // See docs/QUOTATION_FEATURE_ANALYSIS.md §5.3.
 const (
-	RoleAdmin                 = "admin"
-	RoleSales                 = "sales"
+	RoleAdmin = "admin"
+	RoleSales = "sales"
+	// RoleSalesAdmin runs the commercial side of quotations (2026-11-11): customers,
+	// brands, sales assignments, prices, packages and the rate card, every quotation
+	// and proxy entry. It does not approve, and it has no reach outside quotations.
+	RoleSalesAdmin            = "sales_admin"
 	RoleHeadOfSales           = "head_of_sales"
 	RoleHeadOfBusinessControl = "head_of_business_control"
 	RoleCEO                   = "ceo"
@@ -24,6 +28,7 @@ const (
 // live in services/quotation.
 var Roles = []string{
 	RoleSales,
+	RoleSalesAdmin,
 	RoleHeadOfSales,
 	RoleHeadOfBusinessControl,
 	RoleCEO,

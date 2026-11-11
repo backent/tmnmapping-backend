@@ -25,7 +25,7 @@ type User struct {
 // that advertises it cannot disagree. The frontend reads the answer rather than
 // re-deriving the exemption.
 func (u User) CanRaiseQuotations() bool {
-	return u.CanCreateQuotations || HasRole(NormalizeRole(u.Role), RoleAdmin)
+	return u.CanCreateQuotations || HasRole(NormalizeRole(u.Role), RoleAdmin, RoleSalesAdmin)
 }
 
 type NullAbleUser struct {
