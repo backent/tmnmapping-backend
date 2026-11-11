@@ -29,3 +29,13 @@ func TestApproverRoles_Order(t *testing.T) {
 		models.RoleCEO,
 	}, quotation.ApproverRoles)
 }
+
+func TestIsQuotationAdmin(t *testing.T) {
+	assert.True(t, quotation.IsQuotationAdmin(models.RoleAdmin))
+	assert.True(t, quotation.IsQuotationAdmin(models.RoleSalesAdmin))
+	for _, role := range []string{models.RoleSales, models.RoleHeadOfSales, models.RoleHeadOfBusinessControl, models.RoleCEO, ""} {
+		assert.False(t, quotation.IsQuotationAdmin(role), role)
+	}
+	// Administering quotations never makes someone an approver.
+	assert.False(t, quotation.IsApproverRole(models.RoleSalesAdmin))
+}

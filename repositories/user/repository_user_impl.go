@@ -240,6 +240,31 @@ func (repository *RepositoryUserImpl) FindByRole(ctx context.Context, tx *sql.Tx
 	return list, rows.Err()
 }
 
+// FindQuotationOwners lists everyone who may own a quotation, and so hold a brand as
+// its sales PIC: accounts flagged to create quotations, plus every sales admin, who
+// may by role. A plain admin is listed only when flagged: running the system does not
+// make someone a seller.
+func (repository *RepositoryUserImpl) FindQuotationOwners(ctx context.Context, tx *sql.Tx) ([]models.User, error) {
+	SQL := "SELECT " + userColumns + " FROM " + models.UserTable +
+		" WHERE can_create_quotations = true OR role = $1 ORDER BY name, id"
+	rows, err := tx.QueryContext(ctx, SQL, models.RoleSalesAdmin)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	list := []models.User{}
+	for rows.Next() {
+		user, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, user)
+	}
+
+	return list, rows.Err()
+}
+
 // CanCreateOnBehalfOf reads the proxy-entry allow-list added in migration 015.
 // Proxy entry is explicit per spec 2026-07-23: holding a role is not enough.
 func (repository *RepositoryUserImpl) CanCreateOnBehalfOf(ctx context.Context, tx *sql.Tx, actorUserId int, ownerUserId int) (bool, error) {

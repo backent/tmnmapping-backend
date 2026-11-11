@@ -18,6 +18,8 @@ type RepositoryUserInterface interface {
 	Delete(ctx context.Context, tx *sql.Tx, id int) error
 	CountByRole(ctx context.Context, tx *sql.Tx, role string) (int, error)
 	FindByRole(ctx context.Context, tx *sql.Tx, role string) ([]models.User, error)
+	// FindQuotationOwners lists who may own a quotation or hold a brand as its PIC.
+	FindQuotationOwners(ctx context.Context, tx *sql.Tx) ([]models.User, error)
 	CanCreateOnBehalfOf(ctx context.Context, tx *sql.Tx, actorUserId int, ownerUserId int) (bool, error)
 	CreateLoginLog(ctx context.Context, tx *sql.Tx, userId int, ipAddress string) error
 	FindLastLoginByUserId(ctx context.Context, tx *sql.Tx, userId int) (models.UserLoginLog, error)

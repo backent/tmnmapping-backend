@@ -20,6 +20,13 @@ var ApproverRoles = []string{
 	models.RoleCEO,
 }
 
+// IsQuotationAdmin reports whether role administers quotations as a whole: admin and
+// sales admin. It reads every quotation, enters one for any owner, and quotes any
+// brand whatever its PIC. It never implies approval.
+func IsQuotationAdmin(role string) bool {
+	return models.RoleCan(role, models.PermissionQuotationsAdmin)
+}
+
 // IsApproverRole reports whether role can approve or return quotations.
 func IsApproverRole(role string) bool {
 	return models.HasRole(role, ApproverRoles...)

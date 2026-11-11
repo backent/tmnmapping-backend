@@ -23,6 +23,7 @@ func TestCanRaiseQuotations(t *testing.T) {
 		{"ceo without it", models.RoleCEO, false, false},
 		{"admin without it is still exempt", models.RoleAdmin, false, true},
 		{"admin with it", models.RoleAdmin, true, true},
+		{"sales admin without it is exempt too", models.RoleSalesAdmin, false, true},
 		{"legacy author alias normalises to admin", "author", false, true},
 		{"unknown role denies", "nonsense", false, false},
 		{"unknown role with the flag still allows", "nonsense", true, true},

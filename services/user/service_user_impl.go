@@ -102,6 +102,24 @@ func (s *ServiceUserImpl) FindById(ctx context.Context, id int) webUser.UserResp
 	return userModelToResponse(user)
 }
 
+func (s *ServiceUserImpl) QuotationOwners(ctx context.Context) []webUser.QuotationOwnerResponse {
+	tx, err := s.DB.Begin()
+	helpers.PanicIfError(err)
+	defer helpers.CommitOrRollback(tx)
+
+	users, err := s.RepositoryUserInterface.FindQuotationOwners(ctx, tx)
+	helpers.PanicIfError(err)
+
+	owners := make([]webUser.QuotationOwnerResponse, len(users))
+	for i, u := range users {
+		owners[i] = webUser.QuotationOwnerResponse{
+			Id: u.Id, Username: u.Username, Name: u.Name, Role: models.NormalizeRole(u.Role),
+		}
+	}
+
+	return owners
+}
+
 func (s *ServiceUserImpl) Update(ctx context.Context, request webUser.UpdateUserRequest, id int, actorId int) webUser.UserResponse {
 	tx, err := s.DB.Begin()
 	helpers.PanicIfError(err)
