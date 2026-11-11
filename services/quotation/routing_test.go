@@ -36,7 +36,7 @@ func fullDirectory() stubDirectory {
 func TestGetDiscountBand_Boundaries(t *testing.T) {
 	th := quotation.DefaultThresholds()
 	require.Equal(t, float64(65), th.Standard)
-	require.Equal(t, float64(75), th.Elevated)
+	require.Equal(t, float64(70), th.Executive)
 
 	tests := []struct {
 		discount float64
@@ -46,8 +46,9 @@ func TestGetDiscountBand_Boundaries(t *testing.T) {
 		{64.99, quotation.BandStandard},
 		{65, quotation.BandStandard},    // inclusive upper bound
 		{65.01, quotation.BandElevated}, // just over
-		{75, quotation.BandElevated},    // inclusive upper bound
-		{75.01, quotation.BandExecutive},
+		{69.99, quotation.BandElevated}, // just under the CEO
+		{70, quotation.BandExecutive},   // the CEO from 70%, inclusive (2026-11-11)
+		{75, quotation.BandExecutive},   // was Business Control before 2026-11-11
 		{100, quotation.BandExecutive},
 	}
 
@@ -70,8 +71,11 @@ func TestResolveApprovalRoute_RoutesByBand(t *testing.T) {
 	}{
 		{50, models.RoleHeadOfSales, 10, quotation.StatusPendingManager},
 		{65, models.RoleHeadOfSales, 10, quotation.StatusPendingManager},
-		{70, models.RoleHeadOfBusinessControl, 20, quotation.StatusPendingBusinessControl},
-		{75, models.RoleHeadOfBusinessControl, 20, quotation.StatusPendingBusinessControl},
+		{67.5, models.RoleHeadOfBusinessControl, 20, quotation.StatusPendingBusinessControl},
+		{69.99, models.RoleHeadOfBusinessControl, 20, quotation.StatusPendingBusinessControl},
+		// The CEO from 70%, inclusive (2026-11-11; it was above 75%).
+		{70, models.RoleCEO, 30, quotation.StatusPendingCEO},
+		{75, models.RoleCEO, 30, quotation.StatusPendingCEO},
 		{80, models.RoleCEO, 30, quotation.StatusPendingCEO},
 	}
 
@@ -96,10 +100,11 @@ func TestResolveApprovalRoute_UsesTheCustomerDiscountNotTheEffectiveOne(t *testi
 	require.NoError(t, err)
 	assert.Equal(t, models.RoleHeadOfSales, onCustomerDiscount.ApproverRole)
 
-	// Had it routed on the effective 70.44%, it would have landed here instead.
+	// Had it routed on the effective 70.44%, it would have gone to the CEO instead
+	// (Business Control before the CEO threshold moved to 70% on 2026-11-11).
 	onEffective, err := quotation.ResolveApprovalRoute(70.44, 999, th, fullDirectory())
 	require.NoError(t, err)
-	assert.Equal(t, models.RoleHeadOfBusinessControl, onEffective.ApproverRole)
+	assert.Equal(t, models.RoleCEO, onEffective.ApproverRole)
 	assert.NotEqual(t, onCustomerDiscount.ApproverRole, onEffective.ApproverRole,
 		"the two figures route differently, which is why only one of them may be used")
 }
@@ -173,7 +178,7 @@ func TestResolveApprovalRoute_RejectsOutOfRangeDiscount(t *testing.T) {
 
 // Thresholds are commercial policy, not a system rule, so they are configurable.
 func TestThresholds_AreConfigurable(t *testing.T) {
-	custom := quotation.Thresholds{Standard: 50, Elevated: 60}
+	custom := quotation.Thresholds{Standard: 50, Executive: 60}
 
 	assert.Equal(t, quotation.BandStandard, custom.GetDiscountBand(50))
 	assert.Equal(t, quotation.BandElevated, custom.GetDiscountBand(55))
@@ -183,11 +188,16 @@ func TestThresholds_AreConfigurable(t *testing.T) {
 
 func TestDefaultThresholds_ReadFromEnvironment(t *testing.T) {
 	t.Setenv("QUOTATION_DISCOUNT_THRESHOLD_STANDARD", "55")
-	t.Setenv("QUOTATION_DISCOUNT_THRESHOLD_ELEVATED", "70")
+	t.Setenv("QUOTATION_DISCOUNT_THRESHOLD_EXECUTIVE", "80")
 
 	th := quotation.DefaultThresholds()
 	assert.Equal(t, float64(55), th.Standard)
-	assert.Equal(t, float64(70), th.Elevated)
+	assert.Equal(t, float64(80), th.Executive)
+
+	// The retired variable means nothing now: its meaning changed with its name.
+	t.Setenv("QUOTATION_DISCOUNT_THRESHOLD_EXECUTIVE", "")
+	t.Setenv("QUOTATION_DISCOUNT_THRESHOLD_ELEVATED", "75")
+	assert.Equal(t, float64(70), quotation.DefaultThresholds().Executive)
 
 	// A nonsense value falls back rather than silently routing everything to the CEO.
 	t.Setenv("QUOTATION_DISCOUNT_THRESHOLD_STANDARD", "not-a-number")

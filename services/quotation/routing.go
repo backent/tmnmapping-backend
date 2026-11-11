@@ -37,21 +37,29 @@ var (
 
 // Thresholds are the discount boundaries between approval bands, in percent.
 //
-// Both are inclusive upper bounds: <= Standard routes to Head of Sales, <= Elevated
-// routes to Head of Business Control, anything above goes to the CEO.
+//   - <= Standard routes to Head of Sales;
+//   - above Standard and below Executive routes to Head of Business Control;
+//   - Executive and above goes to the CEO.
+//
+// Standard is an inclusive upper bound; Executive is where the CEO starts, inclusive.
+// Since 2026-11-11 a discount of exactly 70% goes to the CEO. Before that, the CEO
+// started above 75% (QUOTATION_DISCOUNT_THRESHOLD_ELEVATED, an inclusive upper bound
+// for Business Control). The env var was renamed with the change of meaning, so an
+// old override cannot keep routing by the old rule unnoticed.
 //
 // Configurable rather than hardcoded because they are a commercial policy, not a
-// system rule. Overridable per environment; the defaults are the values in the spec.
+// system rule. Overridable per environment.
 type Thresholds struct {
-	Standard float64
-	Elevated float64
+	Standard  float64
+	Executive float64
 }
 
-// DefaultThresholds are the spec's 65% / 75%.
+// DefaultThresholds: Head of Sales up to 65%, Business Control above 65% and below
+// 70%, the CEO from 70%.
 func DefaultThresholds() Thresholds {
 	return Thresholds{
-		Standard: envFloat("QUOTATION_DISCOUNT_THRESHOLD_STANDARD", 65),
-		Elevated: envFloat("QUOTATION_DISCOUNT_THRESHOLD_ELEVATED", 75),
+		Standard:  envFloat("QUOTATION_DISCOUNT_THRESHOLD_STANDARD", 65),
+		Executive: envFloat("QUOTATION_DISCOUNT_THRESHOLD_EXECUTIVE", 70),
 	}
 }
 
@@ -78,7 +86,7 @@ func (t Thresholds) GetDiscountBand(customerDiscount float64) string {
 	switch {
 	case customerDiscount <= t.Standard:
 		return BandStandard
-	case customerDiscount <= t.Elevated:
+	case customerDiscount < t.Executive:
 		return BandElevated
 	default:
 		return BandExecutive
