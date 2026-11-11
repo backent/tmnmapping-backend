@@ -37,6 +37,10 @@ type CreateQuotationRequest struct {
 	Discount     float64 `json:"discount" validate:"gte=0,lte=100"`
 	TaxRate      float64 `json:"tax_rate" validate:"omitempty,gte=0,lte=1"`
 
+	// PaymentTerms is the Terms Of Payment text, one term per line. Left empty, a new
+	// quotation gets the template wording and an existing one keeps what it has.
+	PaymentTerms string `json:"payment_terms" validate:"omitempty,max=2000"`
+
 	Placement *SelectionRequest `json:"placement"`
 	Bonus     *SelectionRequest `json:"bonus"`
 }
@@ -164,6 +168,7 @@ type QuotationResponse struct {
 	ValidUntil   string  `json:"valid_until"`
 	Discount     float64 `json:"discount"`
 	TaxRate      float64 `json:"tax_rate"`
+	PaymentTerms string  `json:"payment_terms"`
 
 	Status               string `json:"status"`
 	IsEditable           bool   `json:"is_editable"`

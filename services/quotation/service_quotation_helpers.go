@@ -419,7 +419,7 @@ func toResponse(q models.Quotation, approvals []models.QuotationApproval) webQuo
 		AttentionTo:         q.AttentionTo, JobTitle: q.JobTitle,
 		ContactPhone: q.ContactPhone, ContactEmail: q.ContactEmail,
 		CampaignYear: q.CampaignYear, ValidUntil: q.ValidUntil,
-		Discount: q.Discount, TaxRate: q.TaxRate,
+		Discount: q.Discount, TaxRate: q.TaxRate, PaymentTerms: q.PaymentTerms,
 		Status:               q.Status,
 		IsEditable:           q.Status == StatusDraft || q.Status == StatusReturned,
 		RequiredApproverName: q.RequiredApproverName, Version: q.Version,

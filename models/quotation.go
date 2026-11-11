@@ -55,6 +55,11 @@ type Quotation struct {
 	Discount float64 `json:"discount"`
 	TaxRate  float64 `json:"tax_rate"`
 
+	// PaymentTerms is the "Terms Of Payment" text printed on the document, one term
+	// per line. It defaults to the template wording and may be changed per quotation,
+	// because the down payment depends on the customer.
+	PaymentTerms string `json:"payment_terms"`
+
 	Status                 string `json:"status"`
 	RequiredApproverUserId int    `json:"required_approver_user_id"`
 	RequiredApproverName   string `json:"required_approver_name"`
@@ -172,6 +177,7 @@ type NullAbleQuotation struct {
 	ValidUntil              sql.NullString
 	Discount                sql.NullFloat64
 	TaxRate                 sql.NullFloat64
+	PaymentTerms            sql.NullString
 	Status                  sql.NullString
 	RequiredApproverUserId  sql.NullInt64
 	RequiredApproverName    sql.NullString
@@ -217,6 +223,7 @@ func NullAbleQuotationToQuotation(n NullAbleQuotation) Quotation {
 		ValidUntil:              n.ValidUntil.String,
 		Discount:                n.Discount.Float64,
 		TaxRate:                 n.TaxRate.Float64,
+		PaymentTerms:            n.PaymentTerms.String,
 		Status:                  n.Status.String,
 		RequiredApproverUserId:  int(n.RequiredApproverUserId.Int64),
 		RequiredApproverName:    n.RequiredApproverName.String,

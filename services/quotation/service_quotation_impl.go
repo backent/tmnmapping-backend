@@ -231,6 +231,11 @@ func (s *ServiceQuotationImpl) Create(ctx context.Context, request webQuotation.
 		taxRate = DefaultTaxRate
 	}
 
+	paymentTerms := NormalizePaymentTerms(request.PaymentTerms)
+	if paymentTerms == "" {
+		paymentTerms = DefaultPaymentTerms
+	}
+
 	created, err := s.RepositoryQuotationInterface.Create(ctx, tx, models.Quotation{
 		QuoteNumber:     number,
 		SalesUserId:     ownerId,
@@ -245,6 +250,7 @@ func (s *ServiceQuotationImpl) Create(ctx context.Context, request webQuotation.
 		ValidUntil:      validUntil,
 		Discount:        request.Discount,
 		TaxRate:         taxRate,
+		PaymentTerms:    paymentTerms,
 		Status:          StatusDraft,
 	})
 	helpers.PanicIfError(err)
@@ -282,6 +288,9 @@ func (s *ServiceQuotationImpl) Update(ctx context.Context, request webQuotation.
 	}
 	if request.TaxRate > 0 {
 		existing.TaxRate = request.TaxRate
+	}
+	if terms := NormalizePaymentTerms(request.PaymentTerms); terms != "" {
+		existing.PaymentTerms = terms
 	}
 
 	helpers.PanicIfError(s.RepositoryQuotationInterface.UpdateDraft(ctx, tx, existing))
