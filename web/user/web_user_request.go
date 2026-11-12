@@ -10,6 +10,8 @@ type CreateUserRequest struct {
 	Role                string `json:"role" validate:"required,oneof=admin sales sales_admin head_of_sales head_of_business_control ceo"`
 	CanCreateQuotations bool   `json:"can_create_quotations"`
 	SalesGroup          string `json:"sales_group" validate:"omitempty,oneof=sales_team everyone_sales freelancer"`
+	// JobTitle is printed under the approver's name on an approved quotation.
+	JobTitle string `json:"job_title" validate:"omitempty,max=100"`
 }
 
 // UpdateUserRequest omits the password on purpose: an empty Password means
@@ -23,6 +25,8 @@ type UpdateUserRequest struct {
 	Role                string `json:"role" validate:"required,oneof=admin sales sales_admin head_of_sales head_of_business_control ceo"`
 	CanCreateQuotations bool   `json:"can_create_quotations"`
 	SalesGroup          string `json:"sales_group" validate:"omitempty,oneof=sales_team everyone_sales freelancer"`
+	// JobTitle is printed under the approver's name on an approved quotation.
+	JobTitle string `json:"job_title" validate:"omitempty,max=100"`
 }
 
 type UserRequestFindAll struct {

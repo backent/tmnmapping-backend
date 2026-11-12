@@ -82,3 +82,18 @@ func (m *MockRepositoryUser) FindQuotationOwners(ctx context.Context, tx *sql.Tx
 	args := m.Called(ctx, tx)
 	return args.Get(0).([]models.User), args.Error(1)
 }
+
+func (m *MockRepositoryUser) CreateSignature(ctx context.Context, tx *sql.Tx, signature models.UserSignature) (int, error) {
+	args := m.Called(ctx, tx, signature)
+	return args.Int(0), args.Error(1)
+}
+
+func (m *MockRepositoryUser) SetSignature(ctx context.Context, tx *sql.Tx, userId int, signatureId int) error {
+	args := m.Called(ctx, tx, userId, signatureId)
+	return args.Error(0)
+}
+
+func (m *MockRepositoryUser) FindSignatureById(ctx context.Context, tx *sql.Tx, id int) (models.UserSignature, error) {
+	args := m.Called(ctx, tx, id)
+	return args.Get(0).(models.UserSignature), args.Error(1)
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"strconv"
+	"strings"
 
 	"github.com/malikabdulaziz/tmn-backend/exceptions"
 	"github.com/malikabdulaziz/tmn-backend/helpers"
@@ -61,6 +62,7 @@ func (s *ServiceUserImpl) Create(ctx context.Context, request webUser.CreateUser
 		Role:                request.Role,
 		CanCreateQuotations: request.CanCreateQuotations,
 		SalesGroup:          request.SalesGroup,
+		JobTitle:            strings.TrimSpace(request.JobTitle),
 	})
 	helpers.PanicIfError(err)
 
@@ -155,6 +157,7 @@ func (s *ServiceUserImpl) Update(ctx context.Context, request webUser.UpdateUser
 	existing.Role = request.Role
 	existing.CanCreateQuotations = request.CanCreateQuotations
 	existing.SalesGroup = request.SalesGroup
+	existing.JobTitle = strings.TrimSpace(request.JobTitle)
 
 	updated, err := s.RepositoryUserInterface.Update(ctx, tx, existing)
 	helpers.PanicIfError(err)
@@ -235,6 +238,8 @@ func userModelToResponse(user models.User) webUser.UserResponse {
 		Role:                models.NormalizeRole(user.Role),
 		CanCreateQuotations: user.CanCreateQuotations,
 		SalesGroup:          user.SalesGroup,
+		JobTitle:            user.JobTitle,
+		HasSignature:        user.HasSignature(),
 		CreatedAt:           user.CreatedAt,
 		UpdatedAt:           user.UpdatedAt,
 	}

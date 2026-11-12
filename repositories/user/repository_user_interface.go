@@ -21,6 +21,10 @@ type RepositoryUserInterface interface {
 	// FindQuotationOwners lists who may own a quotation or hold a brand as its PIC.
 	FindQuotationOwners(ctx context.Context, tx *sql.Tx) ([]models.User, error)
 	CanCreateOnBehalfOf(ctx context.Context, tx *sql.Tx, actorUserId int, ownerUserId int) (bool, error)
+	// Signatures (2026-11-12): rows are written once and never changed or deleted.
+	CreateSignature(ctx context.Context, tx *sql.Tx, signature models.UserSignature) (int, error)
+	SetSignature(ctx context.Context, tx *sql.Tx, userId int, signatureId int) error
+	FindSignatureById(ctx context.Context, tx *sql.Tx, id int) (models.UserSignature, error)
 	CreateLoginLog(ctx context.Context, tx *sql.Tx, userId int, ipAddress string) error
 	FindLastLoginByUserId(ctx context.Context, tx *sql.Tx, userId int) (models.UserLoginLog, error)
 }

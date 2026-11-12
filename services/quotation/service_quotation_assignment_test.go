@@ -135,6 +135,9 @@ func TestApprove_RenewsTheOwnersAssignment(t *testing.T) {
 	d.quotation.On("FindById", mock.Anything, mock.Anything, 5).Return(q, nil)
 	d.quotation.On("UpdatePricingAndStatus", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	d.quotation.On("CreateApproval", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	d.user.On("FindById", mock.Anything, mock.Anything, 222).
+		Return(models.User{Id: 222, Name: "Head", Role: models.RoleHeadOfSales, SignatureId: 9}, nil)
+	d.quotation.On("SetApprovalSignature", mock.Anything, mock.Anything, 5, mock.Anything).Return(nil)
 	d.assignment.On("RenewExpiry", mock.Anything, mock.Anything, 1, 2, 7, today,
 		servicesSalesAssignment.TermExpiry(today)).Return(true, nil).Once()
 

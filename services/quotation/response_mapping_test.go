@@ -38,6 +38,7 @@ func TestQuotationResponseCarriesEveryFieldItDeclares(t *testing.T) {
 		EffectiveDiscountAmount: 1_268_000_000, EffectiveDiscountRate: 70.44,
 		Tax: 58_520_000, TotalIncludingTax: 590_520_000,
 		CreatedAt: "2026-06-22", UpdatedAt: "2026-06-23", ApprovedAt: "2026-06-24",
+		ApprovedByUserId: 222, ApprovedByName: "Head", ApprovedByJobTitle: "Head of Sales", ApprovedSignatureId: 9,
 		Selections: []models.QuotationSelection{{
 			Kind: models.SelectionKindPlacement, Mode: models.SelectionModeBuilding, Weeks: 4,
 		}},

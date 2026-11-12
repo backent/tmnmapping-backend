@@ -394,6 +394,14 @@ func (s *ServiceQuotationImpl) Approve(ctx context.Context, id int, actor Actor)
 
 	quotation := s.mustFindPendingForApprover(ctx, tx, id, actor)
 
+	// The approved document prints the approver's signature, so there must be one
+	// (2026-11-12). Copied as it is now, so later changes leave this document alone.
+	approver, err := s.RepositoryUser.FindById(ctx, tx, actor.UserId)
+	helpers.PanicIfError(err)
+	if !approver.HasSignature() {
+		panic(exceptions.NewBadRequestError(ErrSignatureRequired.Error()))
+	}
+
 	quotation.Status = StatusApproved
 	quotation.ApprovedAt = time.Now().Format(time.RFC3339)
 	quotation.RequiredApproverUserId = 0
@@ -402,6 +410,10 @@ func (s *ServiceQuotationImpl) Approve(ctx context.Context, id int, actor Actor)
 	helpers.PanicIfError(s.RepositoryQuotationInterface.CreateApproval(ctx, tx, models.QuotationApproval{
 		QuotationId: id, Version: quotation.Version, ActorUserId: actor.UserId,
 		ActorRole: actor.Role, Action: models.ApprovalActionApproved,
+	}))
+
+	helpers.PanicIfError(s.RepositoryQuotationInterface.SetApprovalSignature(ctx, tx, id, models.QuotationApprovalSignature{
+		UserId: approver.Id, Name: approver.Name, JobTitle: approver.JobTitle, SignatureId: approver.SignatureId,
 	}))
 
 	// An approved quotation keeps the brand with its PIC for another term from today.
@@ -522,4 +534,29 @@ func approvalErrorMessage(err error) string {
 	default:
 		return err.Error()
 	}
+}
+
+// ApprovalSignatureImage returns the signature an approved quotation was signed with,
+// to whoever may read the quotation (2026-11-12).
+func (s *ServiceQuotationImpl) ApprovalSignatureImage(ctx context.Context, id int, actor Actor) []byte {
+	tx, err := s.DB.Begin()
+	helpers.PanicIfError(err)
+	defer helpers.CommitOrRollback(tx)
+
+	quotation := s.mustFind(ctx, tx, id)
+	approvals, err := s.RepositoryQuotationInterface.FindApprovals(ctx, tx, id)
+	helpers.PanicIfError(err)
+	s.assertCanRead(quotation, approvals, actor)
+
+	if quotation.Status != StatusApproved || quotation.ApprovedSignatureId == 0 {
+		panic(exceptions.NewNotFoundError("this quotation has no approval signature"))
+	}
+
+	signature, err := s.RepositoryUser.FindSignatureById(ctx, tx, quotation.ApprovedSignatureId)
+	if err == sql.ErrNoRows {
+		panic(exceptions.NewNotFoundError("this quotation has no approval signature"))
+	}
+	helpers.PanicIfError(err)
+
+	return signature.Content
 }

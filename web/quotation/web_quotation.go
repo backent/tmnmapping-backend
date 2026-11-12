@@ -186,6 +186,18 @@ type QuotationResponse struct {
 	CreatedAt  string `json:"created_at"`
 	UpdatedAt  string `json:"updated_at"`
 	ApprovedAt string `json:"approved_at"`
+
+	// ApprovalSignature is who signed the approval, as they were then (2026-11-12).
+	// Null until approved, and on quotations approved before signatures existed.
+	ApprovalSignature *ApprovalSignatureResponse `json:"approval_signature"`
+}
+
+// ApprovalSignatureResponse is printed under "Approved by:". The image itself is
+// served by GET /quotations/:id/approval-signature.
+type ApprovalSignatureResponse struct {
+	Name         string `json:"name"`
+	JobTitle     string `json:"job_title"`
+	HasSignature bool   `json:"has_signature"`
 }
 
 type DashboardCounts struct {

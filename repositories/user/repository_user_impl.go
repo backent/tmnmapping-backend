@@ -17,7 +17,7 @@ func NewRepositoryUserImpl() RepositoryUserInterface {
 
 // userColumns is the full projection. Password is included because the auth service
 // needs it; the web layer never puts it in a response.
-const userColumns = "id, username, name, email, password, role, can_create_quotations, sales_group, created_at, updated_at"
+const userColumns = "id, username, name, email, password, role, can_create_quotations, sales_group, job_title, signature_id, created_at, updated_at"
 
 var userAllowedOrderBy = map[string]bool{
 	"id": true, "username": true, "name": true, "email": true,
@@ -42,7 +42,7 @@ func scanUser(rows *sql.Rows) (models.User, error) {
 	var n models.NullAbleUser
 
 	err := rows.Scan(&n.Id, &n.Username, &n.Name, &n.Email, &n.Password, &n.Role,
-		&n.CanCreateQuotations, &n.SalesGroup, &n.CreatedAt, &n.UpdatedAt)
+		&n.CanCreateQuotations, &n.SalesGroup, &n.JobTitle, &n.SignatureId, &n.CreatedAt, &n.UpdatedAt)
 	if err != nil {
 		return models.User{}, err
 	}
@@ -52,12 +52,12 @@ func scanUser(rows *sql.Rows) (models.User, error) {
 
 func (repository *RepositoryUserImpl) Create(ctx context.Context, tx *sql.Tx, user models.User) (models.User, error) {
 	SQL := "INSERT INTO " + models.UserTable +
-		" (username, name, email, password, role, can_create_quotations, sales_group)" +
-		" VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, created_at, updated_at"
+		" (username, name, email, password, role, can_create_quotations, sales_group, job_title)" +
+		" VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, created_at, updated_at"
 
 	err := tx.QueryRowContext(ctx, SQL,
 		user.Username, user.Name, user.Email, user.Password,
-		user.Role, user.CanCreateQuotations, nullIfEmpty(user.SalesGroup),
+		user.Role, user.CanCreateQuotations, nullIfEmpty(user.SalesGroup), nullIfEmpty(user.JobTitle),
 	).Scan(&user.Id, &user.CreatedAt, &user.UpdatedAt)
 
 	return user, err
@@ -148,12 +148,12 @@ func (repository *RepositoryUserImpl) FindByUsername(ctx context.Context, tx *sq
 func (repository *RepositoryUserImpl) Update(ctx context.Context, tx *sql.Tx, user models.User) (models.User, error) {
 	SQL := "UPDATE " + models.UserTable +
 		" SET username = $1, name = $2, email = $3, role = $4," +
-		" can_create_quotations = $5, sales_group = $6, updated_at = $7" +
-		" WHERE id = $8 RETURNING updated_at"
+		" can_create_quotations = $5, sales_group = $6, job_title = $7, updated_at = $8" +
+		" WHERE id = $9 RETURNING updated_at"
 
 	err := tx.QueryRowContext(ctx, SQL,
 		user.Username, user.Name, user.Email, user.Role,
-		user.CanCreateQuotations, nullIfEmpty(user.SalesGroup), time.Now(), user.Id,
+		user.CanCreateQuotations, nullIfEmpty(user.SalesGroup), nullIfEmpty(user.JobTitle), time.Now(), user.Id,
 	).Scan(&user.UpdatedAt)
 
 	return user, err
@@ -274,4 +274,48 @@ func (repository *RepositoryUserImpl) CanCreateOnBehalfOf(ctx context.Context, t
 	err := tx.QueryRowContext(ctx, SQL, actorUserId, ownerUserId).Scan(&count)
 
 	return count > 0, err
+}
+
+// CreateSignature stores one uploaded signature image and returns its id. Signature
+// rows are never updated or deleted; see models.UserSignature.
+func (repository *RepositoryUserImpl) CreateSignature(ctx context.Context, tx *sql.Tx, signature models.UserSignature) (int, error) {
+	SQL := "INSERT INTO " + models.UserSignatureTable +
+		" (user_id, content, content_type, width, height, uploaded_by_user_id)" +
+		" VALUES ($1, $2, $3, $4, $5, $6) RETURNING id"
+
+	var id int
+	err := tx.QueryRowContext(ctx, SQL, signature.UserId, signature.Content, signature.ContentType,
+		signature.Width, signature.Height, nullIfZero(signature.UploadedByUserId)).Scan(&id)
+
+	return id, err
+}
+
+// SetSignature points a user at a signature, or clears it when signatureId is 0.
+// The signature row itself stays: approved quotations may still print it.
+func (repository *RepositoryUserImpl) SetSignature(ctx context.Context, tx *sql.Tx, userId int, signatureId int) error {
+	SQL := "UPDATE " + models.UserTable + " SET signature_id = $1, updated_at = $2 WHERE id = $3"
+	_, err := tx.ExecContext(ctx, SQL, nullIfZero(signatureId), time.Now(), userId)
+
+	return err
+}
+
+// FindSignatureById loads one signature image.
+func (repository *RepositoryUserImpl) FindSignatureById(ctx context.Context, tx *sql.Tx, id int) (models.UserSignature, error) {
+	SQL := "SELECT id, COALESCE(user_id, 0), content, content_type, width, height," +
+		" COALESCE(uploaded_by_user_id, 0), created_at FROM " + models.UserSignatureTable + " WHERE id = $1"
+
+	var signature models.UserSignature
+	err := tx.QueryRowContext(ctx, SQL, id).Scan(&signature.Id, &signature.UserId, &signature.Content,
+		&signature.ContentType, &signature.Width, &signature.Height, &signature.UploadedByUserId, &signature.CreatedAt)
+
+	return signature, err
+}
+
+// nullIfZero keeps an optional id column NULL rather than 0, which no row has.
+func nullIfZero(value int) interface{} {
+	if value == 0 {
+		return nil
+	}
+
+	return value
 }

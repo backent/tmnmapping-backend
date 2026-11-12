@@ -11,9 +11,18 @@ type User struct {
 	Role                string
 	CanCreateQuotations bool
 	SalesGroup          string
-	CreatedAt           string
-	UpdatedAt           string
+
+	// JobTitle is what an approved quotation prints under the approver's name.
+	JobTitle string
+	// SignatureId points at the current row in user_signatures; 0 when none is set.
+	SignatureId int
+
+	CreatedAt string
+	UpdatedAt string
 }
+
+// HasSignature reports whether this user can sign an approval.
+func (u User) HasSignature() bool { return u.SignatureId != 0 }
 
 // CanRaiseQuotations reports whether this user may create a quotation they own.
 //
@@ -37,6 +46,8 @@ type NullAbleUser struct {
 	Role                sql.NullString
 	CanCreateQuotations sql.NullBool
 	SalesGroup          sql.NullString
+	JobTitle            sql.NullString
+	SignatureId         sql.NullInt64
 	CreatedAt           sql.NullString
 	UpdatedAt           sql.NullString
 }
@@ -55,6 +66,8 @@ func NullAbleUserToUser(nullAbleUser NullAbleUser) User {
 		Role:                nullAbleUser.Role.String,
 		CanCreateQuotations: nullAbleUser.CanCreateQuotations.Bool,
 		SalesGroup:          nullAbleUser.SalesGroup.String,
+		JobTitle:            nullAbleUser.JobTitle.String,
+		SignatureId:         int(nullAbleUser.SignatureId.Int64),
 		CreatedAt:           nullAbleUser.CreatedAt.String,
 		UpdatedAt:           nullAbleUser.UpdatedAt.String,
 	}
