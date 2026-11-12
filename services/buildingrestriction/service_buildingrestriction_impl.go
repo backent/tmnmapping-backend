@@ -288,6 +288,7 @@ func (s *ServiceBuildingRestrictionImpl) modelToResponse(r models.BuildingRestri
 			Citytown:     b.Citytown,
 			Province:     b.Province,
 			BuildingType: b.BuildingType,
+			IrisCode:     b.IrisCode,
 		}
 	}
 	return webBuildingRestriction.BuildingRestrictionResponse{

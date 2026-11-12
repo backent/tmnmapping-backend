@@ -146,7 +146,93 @@ func (s *ServiceSalesPackageImpl) Delete(ctx context.Context, id int) {
 	helpers.PanicIfError(err)
 }
 
-// Import parses an xlsx or csv file and creates/replaces sales packages
+// importRowError is one row of the import file that could not be matched to a
+// building. Every such row is reported at once, so the file can be fixed in one go.
+type importRowError struct {
+	Row     int    `json:"row"`
+	Name    string `json:"name"`
+	Value   string `json:"value"`
+	Message string `json:"message"`
+}
+
+// importDuplicate is a building listed more than once for the same package.
+type importDuplicate struct {
+	Name         string `json:"name"`
+	BuildingName string `json:"building_name"`
+	IrisCode     string `json:"iris_code"`
+	Rows         []int  `json:"rows"`
+}
+
+// buildingLookup resolves an import row to a building: by IRIS code when the row
+// has one, by building name otherwise. Both are matched case-insensitively, and a
+// key that matches more than one building is refused rather than guessed.
+type buildingLookup struct {
+	byIris map[string][]int
+	byName map[string][]int
+	byId   map[int]models.Building
+}
+
+func newBuildingLookup(buildings []models.Building) buildingLookup {
+	l := buildingLookup{
+		byIris: map[string][]int{},
+		byName: map[string][]int{},
+		byId:   map[int]models.Building{},
+	}
+	for _, b := range buildings {
+		l.byId[b.Id] = b
+		if iris := normalizeIrisCode(b.IrisCode); iris != "" {
+			l.byIris[iris] = append(l.byIris[iris], b.Id)
+		}
+		if name := normalizeBuildingName(b.Name); name != "" {
+			l.byName[name] = append(l.byName[name], b.Id)
+		}
+	}
+
+	return l
+}
+
+func normalizeIrisCode(code string) string { return strings.ToUpper(strings.TrimSpace(code)) }
+
+func normalizeBuildingName(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
+
+// resolve returns the building id for a row, 0 when the row names no building, or
+// an error message when it names one that cannot be pinned down.
+func (l buildingLookup) resolve(irisCode, buildingName string) (int, string) {
+	if iris := normalizeIrisCode(irisCode); iris != "" {
+		switch ids := l.byIris[iris]; len(ids) {
+		case 0:
+			return 0, "IRIS code not found"
+		case 1:
+			return ids[0], ""
+		default:
+			return 0, fmt.Sprintf("IRIS code matches %d buildings", len(ids))
+		}
+	}
+
+	if name := normalizeBuildingName(buildingName); name != "" {
+		switch ids := l.byName[name]; len(ids) {
+		case 0:
+			return 0, "Building not found"
+		case 1:
+			return ids[0], ""
+		default:
+			return 0, fmt.Sprintf("Building name matches %d buildings; use its IRIS code instead", len(ids))
+		}
+	}
+
+	return 0, ""
+}
+
+// Import parses an xlsx or csv file and sets the buildings of each package it
+// names (2026-11-12).
+//
+// Columns: Name (the package), IRIS Code and/or Building Name. A row is matched to
+// its building by IRIS code when it has one, by building name otherwise.
+//
+// A package that already exists under that name keeps its id, code, price and
+// figures; only its building list is replaced by the file's. A new name creates a
+// package with a generated code. The import is all-or-nothing: any unmatched or
+// duplicate row fails the whole file, with every problem listed.
 func (s *ServiceSalesPackageImpl) Import(ctx context.Context, fileBytes []byte, fileType string) []webSalesPackage.SalesPackageResponse {
 	tx, err := s.DB.Begin()
 	helpers.PanicIfError(err)
@@ -168,23 +254,20 @@ func (s *ServiceSalesPackageImpl) Import(ctx context.Context, fileBytes []byte, 
 		panic(exceptions.NewBadRequestError("File must contain a header row and at least one data row."))
 	}
 
-	header := rows[0]
-	colMap := spMapHeaderColumns(header)
+	colMap := spMapHeaderColumns(rows[0])
 
 	if _, exists := colMap["name"]; !exists {
 		panic(exceptions.NewBadRequestError("Missing required column: name"))
 	}
-	if _, exists := colMap["building_name"]; !exists {
-		panic(exceptions.NewBadRequestError("Missing required column: building_name"))
+	_, hasIris := colMap["iris_code"]
+	_, hasBuildingName := colMap["building_name"]
+	if !hasIris && !hasBuildingName {
+		panic(exceptions.NewBadRequestError("Missing required column: iris_code or building_name"))
 	}
 
-	// Load all buildings for name->id resolution
 	allBuildings, err := s.RepositoryBuildingInterface.FindAllDropdown(ctx, tx)
 	helpers.PanicIfError(err)
-	buildingNameMap := make(map[string]int)
-	for _, b := range allBuildings {
-		buildingNameMap[strings.TrimSpace(strings.ToLower(b.Name))] = b.Id
-	}
+	lookup := newBuildingLookup(allBuildings)
 
 	// Group rows by package name (each row has one building)
 	type importGroup struct {
@@ -195,12 +278,9 @@ func (s *ServiceSalesPackageImpl) Import(ctx context.Context, fileBytes []byte, 
 	nameOrder := []string{}
 	groups := map[string]*importGroup{}
 
-	type duplicateEntry struct {
-		Name         string `json:"name"`
-		BuildingName string `json:"building_name"`
-		Rows         []int  `json:"rows"`
-	}
-	duplicateIndex := map[string]*duplicateEntry{} // key: name + "|" + buildingId
+	var rowErrors []importRowError
+	duplicateIndex := map[string]*importDuplicate{} // key: name + "|" + buildingId
+	duplicateOrder := []string{}
 
 	for i, row := range rows[1:] {
 		excelRow := i + 2 // header is Excel row 1; data rows start at 2
@@ -209,67 +289,98 @@ func (s *ServiceSalesPackageImpl) Import(ctx context.Context, fileBytes []byte, 
 		if name == "" {
 			continue
 		}
-		rawBuildingName := spGetColValue(row, colMap, "building_name")
-		buildingName := strings.TrimSpace(strings.ToLower(rawBuildingName))
 
 		if _, exists := groups[name]; !exists {
 			groups[name] = &importGroup{name: name, seenAt: map[int]int{}}
 			nameOrder = append(nameOrder, name)
 		}
 
-		if buildingName != "" {
-			bid, ok := buildingNameMap[buildingName]
-			if !ok {
-				panic(exceptions.NewBadRequestError(fmt.Sprintf("Building not found: %s", buildingName)))
+		irisCode := spGetColValue(row, colMap, "iris_code")
+		buildingName := spGetColValue(row, colMap, "building_name")
+
+		bid, problem := lookup.resolve(irisCode, buildingName)
+		if problem != "" {
+			value := irisCode
+			if value == "" {
+				value = buildingName
 			}
-			group := groups[name]
-			if firstRow, dup := group.seenAt[bid]; dup {
-				key := fmt.Sprintf("%s|%d", name, bid)
-				if entry, ok := duplicateIndex[key]; ok {
-					entry.Rows = append(entry.Rows, excelRow)
-				} else {
-					duplicateIndex[key] = &duplicateEntry{
-						Name:         name,
-						BuildingName: rawBuildingName,
-						Rows:         []int{firstRow, excelRow},
-					}
-				}
-				continue
-			}
-			group.seenAt[bid] = excelRow
-			group.buildingIds = append(group.buildingIds, bid)
+			rowErrors = append(rowErrors, importRowError{Row: excelRow, Name: name, Value: value, Message: problem})
+
+			continue
 		}
+		if bid == 0 {
+			continue
+		}
+
+		group := groups[name]
+		if firstRow, dup := group.seenAt[bid]; dup {
+			key := fmt.Sprintf("%s|%d", name, bid)
+			if entry, ok := duplicateIndex[key]; ok {
+				entry.Rows = append(entry.Rows, excelRow)
+			} else {
+				building := lookup.byId[bid]
+				duplicateIndex[key] = &importDuplicate{
+					Name:         name,
+					BuildingName: building.Name,
+					IrisCode:     building.IrisCode,
+					Rows:         []int{firstRow, excelRow},
+				}
+				duplicateOrder = append(duplicateOrder, key)
+			}
+
+			continue
+		}
+		group.seenAt[bid] = excelRow
+		group.buildingIds = append(group.buildingIds, bid)
 	}
 
-	if len(duplicateIndex) > 0 {
-		duplicates := make([]duplicateEntry, 0, len(duplicateIndex))
-		for _, nameKey := range nameOrder {
-			for _, entry := range duplicateIndex {
-				if entry.Name == nameKey {
-					duplicates = append(duplicates, *entry)
-				}
-			}
+	if len(rowErrors) > 0 || len(duplicateIndex) > 0 {
+		duplicates := make([]importDuplicate, 0, len(duplicateOrder))
+		for _, key := range duplicateOrder {
+			duplicates = append(duplicates, *duplicateIndex[key])
 		}
-		panic(exceptions.NewBadRequestWithExtras(
-			"Duplicate rows found: the same sales package cannot reference the same building more than once.",
-			map[string]interface{}{"duplicates": duplicates},
-		))
+		if rowErrors == nil {
+			rowErrors = []importRowError{}
+		}
+
+		message := "Duplicate rows found: the same sales package cannot reference the same building more than once."
+		if len(rowErrors) > 0 {
+			message = fmt.Sprintf("%d row(s) could not be matched to a building.", len(rowErrors))
+		}
+		panic(exceptions.NewBadRequestWithExtras(message, map[string]interface{}{
+			"row_errors": rowErrors,
+			"duplicates": duplicates,
+		}))
 	}
 
-	// Delete existing sales packages with matching names
+	// Existing packages are updated in place, so a name must point at one package.
 	existing, err := s.RepositorySalesPackageInterface.FindByNames(ctx, tx, nameOrder)
 	helpers.PanicIfError(err)
+	existingByName := map[string][]models.SalesPackage{}
 	for _, ep := range existing {
-		err = s.RepositorySalesPackageInterface.DeleteBuildingLinksBySalesPackageId(ctx, tx, ep.Id)
-		helpers.PanicIfError(err)
-		err = s.RepositorySalesPackageInterface.Delete(ctx, tx, ep.Id)
-		helpers.PanicIfError(err)
+		existingByName[ep.Name] = append(existingByName[ep.Name], ep)
+	}
+	for _, name := range nameOrder {
+		if n := len(existingByName[name]); n > 1 {
+			panic(exceptions.NewBadRequestError(fmt.Sprintf(
+				"%d sales packages are named %q, so the import cannot tell which to update. Rename them first.", n, name)))
+		}
 	}
 
-	// Create fresh sales packages
-	var responses []webSalesPackage.SalesPackageResponse
+	responses := make([]webSalesPackage.SalesPackageResponse, 0, len(nameOrder))
 	for _, name := range nameOrder {
 		group := groups[name]
+
+		if matches := existingByName[name]; len(matches) == 1 {
+			// Only the building list comes from the file; the package keeps its id,
+			// code, price and figures, so quotations and rate cards still point at it.
+			updated, err := s.RepositorySalesPackageInterface.Update(ctx, tx, matches[0], group.buildingIds)
+			helpers.PanicIfError(err)
+			responses = append(responses, s.modelToResponse(updated))
+
+			continue
+		}
+
 		// The import sheet carries only a name and its buildings. Generate a code
 		// and default the rest; the unique + NOT NULL constraints must still hold.
 		pkg := models.SalesPackage{
@@ -312,6 +423,7 @@ func (s *ServiceSalesPackageImpl) modelToResponse(p models.SalesPackage) webSale
 			Citytown:     b.Citytown,
 			Province:     b.Province,
 			BuildingType: b.BuildingType,
+			IrisCode:     b.IrisCode,
 		}
 	}
 	return webSalesPackage.SalesPackageResponse{
@@ -371,6 +483,8 @@ func spMapHeaderColumns(header []string) map[string]int {
 			colMap["name"] = i
 		case "building_name", "buildingname", "building_names", "buildingnames", "buildings":
 			colMap["building_name"] = i
+		case "iris_code", "iriscode", "iris", "building_iris_code":
+			colMap["iris_code"] = i
 		}
 	}
 	return colMap
@@ -391,11 +505,14 @@ func spMustCell(col, row int) string {
 	return s
 }
 
+// buildSalesPackageExcel writes one row per package building, in the same columns
+// the import reads, so an export can be edited and imported back. The IRIS code is
+// what the import matches on; the building name is there for the reader.
 func buildSalesPackageExcel(packages []models.SalesPackage) ([]byte, error) {
 	f := excelize.NewFile()
 	const sheet = "Sheet1"
 
-	headers := []string{"Name", "Building Name"}
+	headers := []string{"Name", "IRIS Code", "Building Name"}
 	for i, h := range headers {
 		cell, _ := excelize.CoordinatesToCellName(i+1, 1)
 		_ = f.SetCellValue(sheet, cell, h)
@@ -405,14 +522,15 @@ func buildSalesPackageExcel(packages []models.SalesPackage) ([]byte, error) {
 	for _, pkg := range packages {
 		if len(pkg.Buildings) == 0 {
 			_ = f.SetCellValue(sheet, spMustCell(1, rowIdx), pkg.Name)
-			_ = f.SetCellValue(sheet, spMustCell(2, rowIdx), "")
 			rowIdx++
-		} else {
-			for _, b := range pkg.Buildings {
-				_ = f.SetCellValue(sheet, spMustCell(1, rowIdx), pkg.Name)
-				_ = f.SetCellValue(sheet, spMustCell(2, rowIdx), b.Name)
-				rowIdx++
-			}
+
+			continue
+		}
+		for _, b := range pkg.Buildings {
+			_ = f.SetCellValue(sheet, spMustCell(1, rowIdx), pkg.Name)
+			_ = f.SetCellValue(sheet, spMustCell(2, rowIdx), b.IrisCode)
+			_ = f.SetCellValue(sheet, spMustCell(3, rowIdx), b.Name)
+			rowIdx++
 		}
 	}
 

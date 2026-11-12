@@ -8,6 +8,7 @@ type BuildingRefResponse struct {
 	Citytown     string `json:"citytown"`
 	Province     string `json:"province"`
 	BuildingType string `json:"building_type"`
+	IrisCode     string `json:"iris_code"`
 }
 
 type SalesPackageResponse struct {
