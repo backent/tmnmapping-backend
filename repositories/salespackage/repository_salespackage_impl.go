@@ -301,7 +301,7 @@ func (r *RepositorySalesPackageImpl) FindByNames(ctx context.Context, tx *sql.Tx
 
 // findBuildingRefsBySalesPackageId returns enriched building ref rows for a package
 func (r *RepositorySalesPackageImpl) findBuildingRefsBySalesPackageId(ctx context.Context, tx *sql.Tx, salesPackageId int) ([]models.BuildingRef, error) {
-	SQL := `SELECT b.id, b.name, b.project_name, b.subdistrict, b.citytown, b.province, b.building_type FROM ` + models.BuildingTable + ` b
+	SQL := `SELECT b.id, b.name, b.project_name, b.subdistrict, b.citytown, b.province, b.building_type, b.iris_code FROM ` + models.BuildingTable + ` b
 		INNER JOIN ` + models.SalesPackageBuildingTable + ` spb ON spb.building_id = b.id
 		WHERE spb.sales_package_id = $1 ORDER BY b.name`
 	rows, err := tx.QueryContext(ctx, SQL, salesPackageId)
@@ -331,7 +331,7 @@ func (r *RepositorySalesPackageImpl) findBuildingRefsBySalesPackageIds(ctx conte
 		placeholders[i] = "$" + strconv.Itoa(i+1)
 		args[i] = id
 	}
-	SQL := `SELECT spb.sales_package_id, b.id, b.name, b.project_name, b.subdistrict, b.citytown, b.province, b.building_type FROM ` + models.BuildingTable + ` b
+	SQL := `SELECT spb.sales_package_id, b.id, b.name, b.project_name, b.subdistrict, b.citytown, b.province, b.building_type, b.iris_code FROM ` + models.BuildingTable + ` b
 		INNER JOIN ` + models.SalesPackageBuildingTable + ` spb ON spb.building_id = b.id
 		WHERE spb.sales_package_id IN (` + strings.Join(placeholders, ",") + `) ORDER BY spb.sales_package_id, b.name`
 	rows, err := tx.QueryContext(ctx, SQL, args...)
@@ -342,11 +342,12 @@ func (r *RepositorySalesPackageImpl) findBuildingRefsBySalesPackageIds(ctx conte
 	out := make(map[int][]models.BuildingRef)
 	for rows.Next() {
 		var pkgId int
-		var projectName, subdistrict, citytown, province, buildingType sql.NullString
+		var projectName, subdistrict, citytown, province, buildingType, irisCode sql.NullString
 		var ref models.BuildingRef
-		if err := rows.Scan(&pkgId, &ref.Id, &ref.Name, &projectName, &subdistrict, &citytown, &province, &buildingType); err != nil {
+		if err := rows.Scan(&pkgId, &ref.Id, &ref.Name, &projectName, &subdistrict, &citytown, &province, &buildingType, &irisCode); err != nil {
 			return nil, err
 		}
+		ref.IrisCode = irisCode.String
 		ref.ProjectName = projectName.String
 		ref.Subdistrict = subdistrict.String
 		ref.Citytown = citytown.String
@@ -357,15 +358,17 @@ func (r *RepositorySalesPackageImpl) findBuildingRefsBySalesPackageIds(ctx conte
 	return out, rows.Err()
 }
 
-// scanBuildingRef scans the 7-column enriched BuildingRef projection.
+// scanBuildingRef scans the 8-column enriched BuildingRef projection (the IRIS
+// code is the eighth).
 // Nullable columns on the buildings table are stored as sql.NullString
 // to tolerate legacy NULLs, then collapsed to empty string for the API.
 func scanBuildingRef(rows *sql.Rows) (models.BuildingRef, error) {
 	var ref models.BuildingRef
-	var projectName, subdistrict, citytown, province, buildingType sql.NullString
-	if err := rows.Scan(&ref.Id, &ref.Name, &projectName, &subdistrict, &citytown, &province, &buildingType); err != nil {
+	var projectName, subdistrict, citytown, province, buildingType, irisCode sql.NullString
+	if err := rows.Scan(&ref.Id, &ref.Name, &projectName, &subdistrict, &citytown, &province, &buildingType, &irisCode); err != nil {
 		return models.BuildingRef{}, err
 	}
+	ref.IrisCode = irisCode.String
 	ref.ProjectName = projectName.String
 	ref.Subdistrict = subdistrict.String
 	ref.Citytown = citytown.String

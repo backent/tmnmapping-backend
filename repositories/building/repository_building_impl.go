@@ -868,9 +868,10 @@ func (repository *RepositoryBuildingImpl) GetLCDPresenceSummary(ctx context.Cont
 	return result, nil
 }
 
-// FindAllDropdown retrieves all buildings with only id, name, and building_type fields
+// FindAllDropdown retrieves all buildings with only id, name, building_type and
+// iris_code. The IRIS code lets the sales package import match buildings by code.
 func (repository *RepositoryBuildingImpl) FindAllDropdown(ctx context.Context, tx *sql.Tx) ([]models.Building, error) {
-	SQL := `SELECT id, name, COALESCE(building_type, '') FROM ` + models.BuildingTable + ` ORDER BY name ASC`
+	SQL := `SELECT id, name, COALESCE(building_type, ''), COALESCE(iris_code, '') FROM ` + models.BuildingTable + ` ORDER BY name ASC`
 
 	rows, err := tx.QueryContext(ctx, SQL)
 	if err != nil {
@@ -881,7 +882,7 @@ func (repository *RepositoryBuildingImpl) FindAllDropdown(ctx context.Context, t
 	var buildings []models.Building
 	for rows.Next() {
 		var b models.Building
-		if err := rows.Scan(&b.Id, &b.Name, &b.BuildingType); err != nil {
+		if err := rows.Scan(&b.Id, &b.Name, &b.BuildingType, &b.IrisCode); err != nil {
 			return nil, err
 		}
 		buildings = append(buildings, b)
