@@ -22,6 +22,8 @@ type ServiceQuotationInterface interface {
 
 	Submit(ctx context.Context, id int, actor Actor) webQuotation.QuotationResponse
 	Approve(ctx context.Context, id int, actor Actor) webQuotation.QuotationResponse
+	// ApprovalSignatureImage is the signature an approved quotation was signed with.
+	ApprovalSignatureImage(ctx context.Context, id int, actor Actor) []byte
 	Return(ctx context.Context, id int, comment string, actor Actor) webQuotation.QuotationResponse
 
 	PreviewPricing(ctx context.Context, request webQuotation.PricingPreviewRequest, actor Actor) webQuotation.PricingPreviewResponse

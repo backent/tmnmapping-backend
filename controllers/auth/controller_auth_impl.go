@@ -112,6 +112,8 @@ func (implementation *ControllerAuthImpl) CurrentUser(w http.ResponseWriter, r *
 		Role:                models.NormalizeRole(user.Role),
 		CanCreateQuotations: user.CanRaiseQuotations(),
 		SalesGroup:          user.SalesGroup,
+		JobTitle:            user.JobTitle,
+		HasSignature:        user.HasSignature(),
 		Permissions:         models.PermissionsForRole(models.NormalizeRole(user.Role)),
 		LastLogin:           lastLogin,
 	}

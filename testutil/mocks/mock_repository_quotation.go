@@ -94,3 +94,8 @@ func (m *MockRepositoryQuotation) CountByUser(ctx context.Context, tx *sql.Tx, u
 	args := m.Called(ctx, tx, userId)
 	return args.Int(0), args.Error(1)
 }
+
+func (m *MockRepositoryQuotation) SetApprovalSignature(ctx context.Context, tx *sql.Tx, quotationId int, signature models.QuotationApprovalSignature) error {
+	args := m.Called(ctx, tx, quotationId, signature)
+	return args.Error(0)
+}

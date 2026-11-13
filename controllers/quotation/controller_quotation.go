@@ -24,6 +24,7 @@ type ControllerQuotationInterface interface {
 	Return(w http.ResponseWriter, r *http.Request, p httprouter.Params)
 	PreviewPricing(w http.ResponseWriter, r *http.Request, p httprouter.Params)
 	DashboardCounts(w http.ResponseWriter, r *http.Request, p httprouter.Params)
+	ApprovalSignature(w http.ResponseWriter, r *http.Request, p httprouter.Params)
 }
 
 type ControllerQuotationImpl struct {
@@ -123,4 +124,16 @@ func pathId(p httprouter.Params) int {
 	}
 
 	return id
+}
+
+// ApprovalSignature serves the signature an approved quotation was signed with
+// (2026-11-12). It never changes once approved, so the browser may keep it.
+func (c *ControllerQuotationImpl) ApprovalSignature(w http.ResponseWriter, r *http.Request, p httprouter.Params) {
+	content := c.service.ApprovalSignatureImage(r.Context(), pathId(p), actorOf(r))
+
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(content)
 }

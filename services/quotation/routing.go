@@ -33,6 +33,9 @@ const (
 var (
 	ErrNoApproverForRole        = errors.New("no user holds the required approver role")
 	ErrAmbiguousApproverForRole = errors.New("more than one user holds the required approver role")
+
+	// ErrSignatureRequired: the approved document prints the approver's signature.
+	ErrSignatureRequired = errors.New("upload your signature before approving: an approved quotation prints it")
 )
 
 // Thresholds are the discount boundaries between approval bands, in percent.

@@ -485,6 +485,33 @@ func NewRouter(
 		loggingMiddleware.Log(
 			authMiddleware.RequireAuth(authMiddleware.RequirePermission(models.PermissionUsersManage)(controllersUser.Delete))))
 
+	// Approval signatures (2026-11-12). An approver uploads their own; an admin may
+	// upload, view or remove anyone's. The image is served only through these routes,
+	// behind the same permissions, never as a public file.
+	router.GET("/me/signature",
+		loggingMiddleware.Log(
+			authMiddleware.RequireAuth(authMiddleware.RequirePermission(models.PermissionQuotationsApprove)(controllersUser.ServeMySignature))))
+
+	router.POST("/me/signature",
+		loggingMiddleware.Log(
+			authMiddleware.RequireAuth(authMiddleware.RequirePermission(models.PermissionQuotationsApprove)(controllersUser.UploadMySignature))))
+
+	router.DELETE("/me/signature",
+		loggingMiddleware.Log(
+			authMiddleware.RequireAuth(authMiddleware.RequirePermission(models.PermissionQuotationsApprove)(controllersUser.RemoveMySignature))))
+
+	router.GET("/users/:id/signature",
+		loggingMiddleware.Log(
+			authMiddleware.RequireAuth(authMiddleware.RequirePermission(models.PermissionUsersManage)(controllersUser.ServeSignature))))
+
+	router.POST("/users/:id/signature",
+		loggingMiddleware.Log(
+			authMiddleware.RequireAuth(authMiddleware.RequirePermission(models.PermissionUsersManage)(controllersUser.UploadSignature))))
+
+	router.DELETE("/users/:id/signature",
+		loggingMiddleware.Log(
+			authMiddleware.RequireAuth(authMiddleware.RequirePermission(models.PermissionUsersManage)(controllersUser.RemoveSignature))))
+
 	// Who may own a quotation or hold a brand: names only, for the sales owner and PIC
 	// pickers. Sales admin needs it without being able to read user accounts.
 	router.GET("/quotation-owners",
@@ -871,6 +898,13 @@ func NewRouter(
 		loggingMiddleware.Log(
 			authMiddleware.RequireAuth(
 				authMiddleware.RequirePermission(models.PermissionQuotationsManage)(controllersQuotation.Submit))))
+
+	// The signature an approved quotation was signed with (2026-11-12). Readable by
+	// whoever may read the quotation; the service checks which quotation that is.
+	router.GET("/quotations/:id/approval-signature",
+		loggingMiddleware.Log(
+			authMiddleware.RequireAuth(
+				authMiddleware.RequirePermission(models.PermissionQuotationsView)(controllersQuotation.ApprovalSignature))))
 
 	// Approving and returning are gated separately: only the approver roles, never
 	// admin. Which specific person may act is enforced by the service.

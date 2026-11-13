@@ -44,6 +44,9 @@ type RepositoryQuotationInterface interface {
 
 	CreateVersionSnapshot(ctx context.Context, tx *sql.Tx, quotationId int, version int, snapshot []byte, approverUserId int) error
 	CreateApproval(ctx context.Context, tx *sql.Tx, approval models.QuotationApproval) error
+	// SetApprovalSignature copies the approver's name, job title and signature onto
+	// the quotation when it is approved (2026-11-12).
+	SetApprovalSignature(ctx context.Context, tx *sql.Tx, quotationId int, signature models.QuotationApprovalSignature) error
 	FindApprovals(ctx context.Context, tx *sql.Tx, quotationId int) ([]models.QuotationApproval, error)
 
 	// NextQuoteNumber reserves the next number for a quotation created at `at`, in the

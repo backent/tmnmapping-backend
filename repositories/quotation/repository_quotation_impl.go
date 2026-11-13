@@ -39,7 +39,8 @@ var quotationSelect = `SELECT q.id, q.quote_number,
 	q.bonus_gross, q.bonus_net, q.total_gross, q.total_net,
 	q.effective_discount_amount, q.effective_discount_rate,
 	q.tax, q.total_including_tax,
-	q.created_at, q.updated_at, q.approved_at
+	q.created_at, q.updated_at, q.approved_at,
+	q.approved_by_user_id, q.approved_by_name, q.approved_by_job_title, q.approved_signature_id
 	FROM ` + models.QuotationTable + ` q
 	JOIN ` + models.UserTable + ` su ON su.id = q.sales_user_id
 	JOIN ` + models.UserTable + ` cu ON cu.id = q.created_by_user_id
@@ -83,7 +84,8 @@ func scanQuotation(rows *sql.Rows) (models.Quotation, error) {
 		&n.BonusGross, &n.BonusNet, &n.TotalGross, &n.TotalNet,
 		&n.EffectiveDiscountAmount, &n.EffectiveDiscountRate,
 		&n.Tax, &n.TotalIncludingTax,
-		&n.CreatedAt, &n.UpdatedAt, &n.ApprovedAt)
+		&n.CreatedAt, &n.UpdatedAt, &n.ApprovedAt,
+		&n.ApprovedByUserId, &n.ApprovedByName, &n.ApprovedByJobTitle, &n.ApprovedSignatureId)
 	if err != nil {
 		return models.Quotation{}, err
 	}
@@ -585,4 +587,14 @@ func nullIfEmpty(value string) interface{} {
 	}
 
 	return value
+}
+
+// SetApprovalSignature records who signed the approval, as they were at that moment.
+func (r *RepositoryQuotationImpl) SetApprovalSignature(ctx context.Context, tx *sql.Tx, quotationId int, signature models.QuotationApprovalSignature) error {
+	SQL := `UPDATE ` + models.QuotationTable + ` SET approved_by_user_id = $1, approved_by_name = $2,
+		approved_by_job_title = $3, approved_signature_id = $4 WHERE id = $5`
+	_, err := tx.ExecContext(ctx, SQL, nullIfZero(signature.UserId), signature.Name,
+		nullIfEmpty(signature.JobTitle), nullIfZero(signature.SignatureId), quotationId)
+
+	return err
 }

@@ -82,6 +82,13 @@ type Quotation struct {
 	CreatedAt  string `json:"created_at"`
 	UpdatedAt  string `json:"updated_at"`
 	ApprovedAt string `json:"approved_at"`
+
+	// The approval as signed (2026-11-12), copied when the quotation is approved so the
+	// printed document never changes afterwards. Empty on quotations approved before.
+	ApprovedByUserId    int    `json:"approved_by_user_id"`
+	ApprovedByName      string `json:"approved_by_name"`
+	ApprovedByJobTitle  string `json:"approved_by_job_title"`
+	ApprovedSignatureId int    `json:"approved_signature_id"`
 }
 
 // QuotationCampaignLine is one selection reduced to what the quotation list shows:
@@ -196,6 +203,10 @@ type NullAbleQuotation struct {
 	CreatedAt               sql.NullString
 	UpdatedAt               sql.NullString
 	ApprovedAt              sql.NullString
+	ApprovedByUserId        sql.NullInt64
+	ApprovedByName          sql.NullString
+	ApprovedByJobTitle      sql.NullString
+	ApprovedSignatureId     sql.NullInt64
 }
 
 func NullAbleQuotationToQuotation(n NullAbleQuotation) Quotation {
@@ -243,5 +254,17 @@ func NullAbleQuotationToQuotation(n NullAbleQuotation) Quotation {
 		CreatedAt:               n.CreatedAt.String,
 		UpdatedAt:               n.UpdatedAt.String,
 		ApprovedAt:              n.ApprovedAt.String,
+		ApprovedByUserId:        int(n.ApprovedByUserId.Int64),
+		ApprovedByName:          n.ApprovedByName.String,
+		ApprovedByJobTitle:      n.ApprovedByJobTitle.String,
+		ApprovedSignatureId:     int(n.ApprovedSignatureId.Int64),
 	}
+}
+
+// QuotationApprovalSignature is what an approval copies onto the quotation.
+type QuotationApprovalSignature struct {
+	UserId      int
+	Name        string
+	JobTitle    string
+	SignatureId int
 }

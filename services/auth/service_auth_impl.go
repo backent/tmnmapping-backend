@@ -74,6 +74,8 @@ func (implementation *ServiceAuthImpl) Login(ctx context.Context, username, pass
 			Role:                models.NormalizeRole(user.Role),
 			CanCreateQuotations: user.CanRaiseQuotations(),
 			SalesGroup:          user.SalesGroup,
+			JobTitle:            user.JobTitle,
+			HasSignature:        user.HasSignature(),
 			Permissions:         models.PermissionsForRole(models.NormalizeRole(user.Role)),
 		},
 	}, token, int(duration.Seconds())

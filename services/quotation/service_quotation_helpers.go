@@ -409,6 +409,13 @@ func toResponse(q models.Quotation, approvals []models.QuotationApproval) webQuo
 		}
 	}
 
+	var signature *webQuotation.ApprovalSignatureResponse
+	if q.ApprovedByName != "" { // set only by Approve, and approved is final
+		signature = &webQuotation.ApprovalSignatureResponse{
+			Name: q.ApprovedByName, JobTitle: q.ApprovedByJobTitle, HasSignature: q.ApprovedSignatureId != 0,
+		}
+	}
+
 	return webQuotation.QuotationResponse{
 		Id: q.Id, QuoteNumber: q.QuoteNumber,
 		SalesUserId: q.SalesUserId, SalesName: q.SalesName, CreatedByName: q.CreatedByName,
@@ -434,6 +441,7 @@ func toResponse(q models.Quotation, approvals []models.QuotationApproval) webQuo
 		Selections: selections, Approvals: events,
 		Campaign:  campaignFromSelections(q.Selections),
 		CreatedAt: q.CreatedAt, UpdatedAt: q.UpdatedAt, ApprovedAt: q.ApprovedAt,
+		ApprovalSignature: signature,
 	}
 }
 
