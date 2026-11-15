@@ -110,7 +110,7 @@ func TestResolveApprovalRoute_UsesTheCustomerDiscountNotTheEffectiveOne(t *testi
 }
 
 // Owners outside sales skip Head of Sales (2026-11-15): Business Control below the
-// executive threshold, the CEO from it. Any role but sales and sales_admin.
+// executive threshold, the CEO from it. Any role but sales, sales admin included.
 func TestResolveApprovalRoute_ExecutiveTrackSkipsHeadOfSales(t *testing.T) {
 	th := quotation.DefaultThresholds()
 
@@ -141,20 +141,22 @@ func TestResolveApprovalRoute_ExecutiveTrackSkipsHeadOfSales(t *testing.T) {
 	}
 }
 
-// Sales and sales admin owners keep the three levels.
+// Only sales owners keep the three levels. A sales admin owner skips Head of Sales.
 func TestResolveApprovalRoute_SalesTrack(t *testing.T) {
-	for _, role := range []string{models.RoleSales, models.RoleSalesAdmin} {
-		route, err := quotation.ResolveApprovalRoute(50, 999, role, quotation.DefaultThresholds(), fullDirectory())
-		require.NoError(t, err)
-		assert.Equal(t, quotation.TrackSales, route.Track, role)
-		assert.Equal(t, models.RoleHeadOfSales, route.ApproverRole, role)
-	}
+	route, err := quotation.ResolveApprovalRoute(50, 999, models.RoleSales, quotation.DefaultThresholds(), fullDirectory())
+	require.NoError(t, err)
+	assert.Equal(t, quotation.TrackSales, route.Track)
+	assert.Equal(t, models.RoleHeadOfSales, route.ApproverRole)
+
+	route, err = quotation.ResolveApprovalRoute(50, 999, models.RoleSalesAdmin, quotation.DefaultThresholds(), fullDirectory())
+	require.NoError(t, err)
+	assert.Equal(t, quotation.TrackExecutive, route.Track)
+	assert.Equal(t, models.RoleHeadOfBusinessControl, route.ApproverRole)
 }
 
 func TestTrackForOwnerRole(t *testing.T) {
 	assert.Equal(t, quotation.TrackSales, quotation.TrackForOwnerRole(models.RoleSales))
-	assert.Equal(t, quotation.TrackSales, quotation.TrackForOwnerRole(models.RoleSalesAdmin))
-	for _, role := range []string{models.RoleAdmin, models.RoleHeadOfSales, models.RoleHeadOfBusinessControl, models.RoleCEO, "anything"} {
+	for _, role := range []string{models.RoleSalesAdmin, models.RoleAdmin, models.RoleHeadOfSales, models.RoleHeadOfBusinessControl, models.RoleCEO, "anything"} {
 		assert.Equal(t, quotation.TrackExecutive, quotation.TrackForOwnerRole(role), role)
 	}
 }

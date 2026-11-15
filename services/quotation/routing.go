@@ -26,7 +26,8 @@ var QuotationStatuses = []string{
 // Approval tracks (2026-11-15). Which approvers a quotation can reach depends on the
 // role of its owner (the brand's PIC), not on who entered it.
 //
-//   - TrackSales: owners with the sales or sales_admin role. Head of Sales up to the
+//   - TrackSales: owners with the sales role, and only them (2026-11-15: sales admin
+//     was on it for a day, then moved to the executive track). Head of Sales up to the
 //     standard threshold, Business Control below the executive one, CEO from there.
 //   - TrackExecutive: every other owner, whatever their role. Head of Sales is skipped:
 //     Business Control below the executive threshold, CEO from there.
@@ -40,7 +41,7 @@ const (
 // TrackForOwnerRole is the approval track for a quotation owned by someone holding role.
 func TrackForOwnerRole(role string) string {
 	switch models.NormalizeRole(role) {
-	case models.RoleSales, models.RoleSalesAdmin:
+	case models.RoleSales:
 		return TrackSales
 	default:
 		return TrackExecutive
