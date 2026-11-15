@@ -23,6 +23,30 @@ var QuotationStatuses = []string{
 	StatusPendingCEO, StatusReturned, StatusApproved,
 }
 
+// Approval tracks (2026-11-15). Which approvers a quotation can reach depends on the
+// role of its owner (the brand's PIC), not on who entered it.
+//
+//   - TrackSales: owners with the sales or sales_admin role. Head of Sales up to the
+//     standard threshold, Business Control below the executive one, CEO from there.
+//   - TrackExecutive: every other owner, whatever their role. Head of Sales is skipped:
+//     Business Control below the executive threshold, CEO from there.
+//
+// Hard-coded for these two cases on purpose; see docs/SALES_GROUP_APPROVAL_NOTES.md.
+const (
+	TrackSales     = "sales"
+	TrackExecutive = "executive"
+)
+
+// TrackForOwnerRole is the approval track for a quotation owned by someone holding role.
+func TrackForOwnerRole(role string) string {
+	switch models.NormalizeRole(role) {
+	case models.RoleSales, models.RoleSalesAdmin:
+		return TrackSales
+	default:
+		return TrackExecutive
+	}
+}
+
 // Band names, used for the "who will approve this" hint shown in the wizard.
 const (
 	BandStandard  = "standard"
@@ -36,6 +60,11 @@ var (
 
 	// ErrSignatureRequired: the approved document prints the approver's signature.
 	ErrSignatureRequired = errors.New("upload your signature before approving: an approved quotation prints it")
+
+	// ErrOwnSignatureRequired: a CEO's own quotation is approved on submit and prints
+	// the CEO's signature (2026-11-15).
+	ErrOwnSignatureRequired = errors.New("this quotation is approved on submit because its owner is the CEO, " +
+		"and it prints the CEO's signature: upload it under My Signature first")
 )
 
 // Thresholds are the discount boundaries between approval bands, in percent.
@@ -108,6 +137,16 @@ func RoleForBand(band string) string {
 	}
 }
 
+// RoleForTrack maps a band to the role that approves it on a track. The executive
+// track has no Head of Sales step: what would go there goes to Business Control.
+func RoleForTrack(band, track string) string {
+	if track == TrackExecutive && band != BandExecutive {
+		return models.RoleHeadOfBusinessControl
+	}
+
+	return RoleForBand(band)
+}
+
 // StatusForRole is the pending status a quotation takes while that role holds it.
 func StatusForRole(role string) string {
 	switch role {
@@ -130,28 +169,35 @@ type ApproverDirectory interface {
 // Route is the single atomic result of resolving an approval.
 type Route struct {
 	Band          string
+	Track         string
 	ApproverRole  string
 	ApproverId    int
 	Status        string
 	EscalatedFrom string
+
+	// AutoApproved: the owner holds the top approver role themself (the CEO), so
+	// there is nobody to send it to and it is approved on submit (2026-11-15).
+	// ApproverId is then the owner.
+	AutoApproved bool
 }
 
 // ResolveApprovalRoute decides who approves a quotation, in one pass.
 //
-// Two rules, in order:
+// Three rules, in order:
 //
-//  1. The customer discount picks a band, and the band picks a role.
+//  1. The owner's role picks the track (TrackForOwnerRole), the customer discount
+//     picks a band, and the two pick a role (RoleForTrack).
 //  2. No self-approval. If the resolved approver is the quotation's own commercial
 //     owner, it escalates one level -- Head of Sales to Head of Business Control,
 //     Head of Business Control to CEO. The spec names this explicitly: "Ayu must
 //     never approve her own quotation."
-//
-// Escalation can chain, so an owner who is also the CEO cannot approve their own
-// quotation either; there is simply nobody above, and that is an error rather than a
-// silent self-approval.
+//  3. The top of the chain approves their own (2026-11-15). When escalation reaches
+//     the CEO and the CEO is the owner, there is nobody above: the route is
+//     AutoApproved, with the owner as approver. It used to be refused.
 func ResolveApprovalRoute(
 	customerDiscount float64,
 	ownerUserId int,
+	ownerRole string,
 	thresholds Thresholds,
 	directory ApproverDirectory,
 ) (Route, error) {
@@ -160,7 +206,8 @@ func ResolveApprovalRoute(
 	}
 
 	band := thresholds.GetDiscountBand(customerDiscount)
-	role := RoleForBand(band)
+	track := TrackForOwnerRole(ownerRole)
+	role := RoleForTrack(band, track)
 	escalatedFrom := ""
 
 	for {
@@ -172,6 +219,7 @@ func ResolveApprovalRoute(
 		if approver.Id != ownerUserId {
 			return Route{
 				Band:          band,
+				Track:         track,
 				ApproverRole:  role,
 				ApproverId:    approver.Id,
 				Status:        StatusForRole(role),
@@ -181,9 +229,16 @@ func ResolveApprovalRoute(
 
 		next := escalate(role)
 		if next == "" {
-			// The owner is the CEO. There is no higher approver, so refuse rather
-			// than let a quotation approve itself.
-			return Route{}, ErrNoApproverForRole
+			// The owner is the CEO, the top of the chain: approved on submit.
+			return Route{
+				Band:          band,
+				Track:         track,
+				ApproverRole:  role,
+				ApproverId:    ownerUserId,
+				Status:        StatusApproved,
+				EscalatedFrom: escalatedFrom,
+				AutoApproved:  true,
+			}, nil
 		}
 
 		escalatedFrom = role

@@ -27,7 +27,7 @@ func NewRepositoryQuotationImpl() RepositoryQuotationInterface {
 const validUntilColumn = "to_char(q.valid_until, 'YYYY-MM-DD')"
 
 var quotationSelect = `SELECT q.id, q.quote_number,
-	q.sales_user_id, su.username, su.name,
+	q.sales_user_id, su.username, su.name, su.role,
 	q.created_by_user_id, cu.name,
 	q.customer_id, c.code, c.name,
 	q.brand_id, b.code, b.name,
@@ -40,7 +40,8 @@ var quotationSelect = `SELECT q.id, q.quote_number,
 	q.effective_discount_amount, q.effective_discount_rate,
 	q.tax, q.total_including_tax,
 	q.created_at, q.updated_at, q.approved_at,
-	q.approved_by_user_id, q.approved_by_name, q.approved_by_job_title, q.approved_signature_id
+	q.approved_by_user_id, q.approved_by_name, q.approved_by_job_title, q.approved_signature_id,
+	q.approval_track
 	FROM ` + models.QuotationTable + ` q
 	JOIN ` + models.UserTable + ` su ON su.id = q.sales_user_id
 	JOIN ` + models.UserTable + ` cu ON cu.id = q.created_by_user_id
@@ -72,7 +73,7 @@ func safeOrder(orderBy, orderDirection string) (string, string) {
 func scanQuotation(rows *sql.Rows) (models.Quotation, error) {
 	var n models.NullAbleQuotation
 	err := rows.Scan(&n.Id, &n.QuoteNumber,
-		&n.SalesUserId, &n.SalesUsername, &n.SalesName,
+		&n.SalesUserId, &n.SalesUsername, &n.SalesName, &n.SalesRole,
 		&n.CreatedByUserId, &n.CreatedByName,
 		&n.CustomerId, &n.CustomerCode, &n.CustomerName,
 		&n.BrandId, &n.BrandCode, &n.BrandName,
@@ -85,7 +86,8 @@ func scanQuotation(rows *sql.Rows) (models.Quotation, error) {
 		&n.EffectiveDiscountAmount, &n.EffectiveDiscountRate,
 		&n.Tax, &n.TotalIncludingTax,
 		&n.CreatedAt, &n.UpdatedAt, &n.ApprovedAt,
-		&n.ApprovedByUserId, &n.ApprovedByName, &n.ApprovedByJobTitle, &n.ApprovedSignatureId)
+		&n.ApprovedByUserId, &n.ApprovedByName, &n.ApprovedByJobTitle, &n.ApprovedSignatureId,
+		&n.ApprovalTrack)
 	if err != nil {
 		return models.Quotation{}, err
 	}
@@ -240,14 +242,16 @@ func (r *RepositoryQuotationImpl) UpdatePricingAndStatus(ctx context.Context, tx
 		placement_gross = $5, placement_discount_amount = $6, placement_net = $7,
 		bonus_gross = $8, bonus_net = $9, total_gross = $10, total_net = $11,
 		effective_discount_amount = $12, effective_discount_rate = $13,
-		tax = $14, total_including_tax = $15, approved_at = $16, updated_at = $17
-		WHERE id = $18`
+		tax = $14, total_including_tax = $15, approved_at = $16, updated_at = $17,
+		approval_track = $18
+		WHERE id = $19`
 	_, err := tx.ExecContext(ctx, SQL,
 		nullIfZero(q.RateCardVersionId), q.Status, nullIfZero(q.RequiredApproverUserId), q.Version,
 		q.PlacementGross, q.PlacementDiscountAmount, q.PlacementNet,
 		q.BonusGross, q.BonusNet, q.TotalGross, q.TotalNet,
 		q.EffectiveDiscountAmount, q.EffectiveDiscountRate,
-		q.Tax, q.TotalIncludingTax, nullIfEmpty(q.ApprovedAt), time.Now(), q.Id)
+		q.Tax, q.TotalIncludingTax, nullIfEmpty(q.ApprovedAt), time.Now(),
+		nullIfEmpty(q.ApprovalTrack), q.Id)
 
 	return err
 }

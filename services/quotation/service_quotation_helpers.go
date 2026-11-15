@@ -428,6 +428,7 @@ func toResponse(q models.Quotation, approvals []models.QuotationApproval) webQuo
 		CampaignYear: q.CampaignYear, ValidUntil: q.ValidUntil,
 		Discount: q.Discount, TaxRate: q.TaxRate, PaymentTerms: q.PaymentTerms,
 		Status:               q.Status,
+		ApprovalTrack:        approvalTrackOf(q),
 		IsEditable:           q.Status == StatusDraft || q.Status == StatusReturned,
 		RequiredApproverName: q.RequiredApproverName, Version: q.Version,
 		Pricing: webQuotation.PricingResponse{
@@ -492,4 +493,14 @@ func max(a, b int) int {
 	}
 
 	return b
+}
+
+// approvalTrackOf is the track a quotation was submitted on, or, for a draft, the one
+// its owner's role would take.
+func approvalTrackOf(q models.Quotation) string {
+	if q.ApprovalTrack != "" {
+		return q.ApprovalTrack
+	}
+
+	return TrackForOwnerRole(q.SalesRole)
 }
