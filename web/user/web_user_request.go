@@ -7,7 +7,7 @@ type CreateUserRequest struct {
 	Name                string `json:"name" validate:"required,max=50"`
 	Email               string `json:"email" validate:"omitempty,email,max=50"`
 	Password            string `json:"password" validate:"required,min=8,max=72"`
-	Role                string `json:"role" validate:"required,oneof=admin sales sales_admin head_of_sales head_of_business_control ceo"`
+	Role                string `json:"role" validate:"required,oneof=admin sales sales_admin head_of_sales head_of_business_control ceo freelance"`
 	CanCreateQuotations bool   `json:"can_create_quotations"`
 	SalesGroup          string `json:"sales_group" validate:"omitempty,oneof=sales_team everyone_sales freelancer"`
 	// JobTitle is printed under the approver's name on an approved quotation.
@@ -22,7 +22,7 @@ type UpdateUserRequest struct {
 	Name                string `json:"name" validate:"required,max=50"`
 	Email               string `json:"email" validate:"omitempty,email,max=50"`
 	Password            string `json:"password" validate:"omitempty,min=8,max=72"`
-	Role                string `json:"role" validate:"required,oneof=admin sales sales_admin head_of_sales head_of_business_control ceo"`
+	Role                string `json:"role" validate:"required,oneof=admin sales sales_admin head_of_sales head_of_business_control ceo freelance"`
 	CanCreateQuotations bool   `json:"can_create_quotations"`
 	SalesGroup          string `json:"sales_group" validate:"omitempty,oneof=sales_team everyone_sales freelancer"`
 	// JobTitle is printed under the approver's name on an approved quotation.

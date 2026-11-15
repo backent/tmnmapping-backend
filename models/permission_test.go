@@ -262,9 +262,18 @@ func TestPermissionsForRole(t *testing.T) {
 		assert.Empty(t, models.PermissionsForRole(""))
 	})
 
-	t.Run("every role can read the mapping page", func(t *testing.T) {
-		for _, role := range models.Roles {
+	t.Run("every staff role can read the mapping page", func(t *testing.T) {
+		for _, role := range models.StaffRoles {
 			assert.Contains(t, models.PermissionsForRole(role), models.PermissionMappingView)
+		}
+	})
+
+	// A freelancer has no access at all (2026-11-15): a sales admin enters their
+	// quotations for them.
+	t.Run("freelance holds nothing", func(t *testing.T) {
+		assert.Empty(t, models.PermissionsForRole(models.RoleFreelance))
+		for permission := range models.Permissions {
+			assert.False(t, models.RoleCan(models.RoleFreelance, permission), permission)
 		}
 	})
 }

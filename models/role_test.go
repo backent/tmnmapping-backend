@@ -69,3 +69,11 @@ func TestSalesGroupConstants(t *testing.T) {
 	assert.Equal(t, "everyone_sales", models.SalesGroupEveryoneSales)
 	assert.Equal(t, "freelancer", models.SalesGroupFreelancer)
 }
+
+// Freelance (2026-11-15) is a recognised role, but not a staff role: it has no access.
+func TestFreelanceIsARoleButNotStaff(t *testing.T) {
+	assert.True(t, models.IsValidRole(models.RoleFreelance))
+	assert.Equal(t, models.RoleFreelance, models.NormalizeRole(models.RoleFreelance))
+	assert.Contains(t, models.Roles, models.RoleFreelance)
+	assert.NotContains(t, models.StaffRoles, models.RoleFreelance)
+}
