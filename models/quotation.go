@@ -121,6 +121,9 @@ type QuotationSelection struct {
 	TvcDurationSeconds int `json:"tvc_duration_seconds"`
 	Weeks              int `json:"weeks"`
 	Spots              int `json:"spots"`
+	// SpotsBase is the spot base the selection is priced on: 60 or 90, or 180 on a
+	// selection priced before 2026-11-15.
+	SpotsBase int `json:"spots_base"`
 
 	GrossPrice  int64 `json:"gross_price"`
 	Traffic     int64 `json:"traffic"`

@@ -8,14 +8,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// baseUnit prices a selection at the base campaign unit: 15 seconds, 180 spots a day,
-// for the given weeks. Every expectation written before campaign multipliers existed
+// baseUnit prices a selection at the base campaign unit: 15 seconds, 90 spots a day
+// (60 or 90 since 2026-11-15; it was 180), for the given weeks. Every expectation written before campaign multipliers existed
 // is a base-unit campaign, so these must come out unchanged.
 func baseUnit(t *testing.T, ratePerWeek int64, weeks int) quotation.SelectionPricing {
 	t.Helper()
 
 	gross, err := quotation.SelectionGross(ratePerWeek, weeks,
-		quotation.BaseTvcDurationSeconds, quotation.BaseSpotsPerDay)
+		quotation.BaseTvcDurationSeconds, 90, 90)
 	require.NoError(t, err)
 
 	return quotation.SelectionPricing{Gross: gross}
@@ -193,7 +193,7 @@ func TestCalculatePricing_RejectsOverflowingAmounts(t *testing.T) {
 // The multipliers are the new way to overflow: a large rate times weeks times both
 // campaign multipliers has to be caught where it is computed.
 func TestSelectionGross_RejectsOverflowingAmounts(t *testing.T) {
-	_, err := quotation.SelectionGross(1<<52, 52, 75, 900)
+	_, err := quotation.SelectionGross(1<<52, 52, 75, 450, 90)
 
 	assert.ErrorIs(t, err, quotation.ErrAmountRange)
 }

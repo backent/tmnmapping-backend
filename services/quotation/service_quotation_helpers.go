@@ -185,12 +185,24 @@ func (s *ServiceQuotationImpl) applySelections(ctx context.Context, tx *sql.Tx, 
 // is read here from the current prices and the master data, so the client is never
 // trusted for money.
 func (s *ServiceQuotationImpl) buildSelection(ctx context.Context, tx *sql.Tx, kind string, request webQuotation.SelectionRequest) models.QuotationSelection {
+	// The spots base the seller picked (2026-11-15); an older client sends none.
+	if request.SpotsBase == 0 {
+		request.SpotsBase = InferSpotsBase(request.Spots)
+		if request.SpotsBase == 0 {
+			panic(exceptions.NewBadRequestError(ErrSpotsUnit.Error()))
+		}
+	}
+	if !IsSpotsBase(request.SpotsBase) {
+		panic(exceptions.NewBadRequestError(ErrSpotsBase.Error()))
+	}
+
 	selection := models.QuotationSelection{
 		Kind:               kind,
 		Mode:               request.Mode,
 		TvcDurationSeconds: request.TvcDurationSeconds,
 		Weeks:              request.Weeks,
 		Spots:              request.Spots,
+		SpotsBase:          request.SpotsBase,
 		Items:              []models.QuotationSelectionItem{},
 	}
 
@@ -295,6 +307,12 @@ func (s *ServiceQuotationImpl) repriceSelection(ctx context.Context, tx *sql.Tx,
 		TvcDurationSeconds: selection.TvcDurationSeconds,
 		Weeks:              selection.Weeks,
 		Spots:              selection.Spots,
+		SpotsBase:          selection.SpotsBase,
+	}
+	// A selection stored before 2026-11-15 carries the old 180 base: reprice it on
+	// the new ones (180 becomes 90 × 2).
+	if !IsSpotsBase(request.SpotsBase) {
+		request.SpotsBase = InferSpotsBase(selection.Spots)
 	}
 	for _, item := range selection.Items {
 		request.BuildingIds = append(request.BuildingIds, item.BuildingId)
@@ -305,12 +323,12 @@ func (s *ServiceQuotationImpl) repriceSelection(ctx context.Context, tx *sql.Tx,
 
 // grossFor prices one selection from the base weekly rate the resources carry.
 //
-// A stored price buys one base unit -- 15 seconds, 180 spots a day, one week -- so a
+// A stored price buys one base unit -- 15 seconds, 60 or 90 spots a day, one week -- so a
 // longer spot or a higher frequency multiplies it. Refusing an off-ladder value here
 // rather than rounding it keeps the wizard and the invoice honest: there is no
 // defensible price for 20 seconds when the rate card sells 15.
 func grossFor(baseRatePerWeek int64, request webQuotation.SelectionRequest) int64 {
-	gross, err := SelectionGross(baseRatePerWeek, request.Weeks, request.TvcDurationSeconds, request.Spots)
+	gross, err := SelectionGross(baseRatePerWeek, request.Weeks, request.TvcDurationSeconds, request.Spots, request.SpotsBase)
 	if err != nil {
 		panic(exceptions.NewBadRequestError(err.Error()))
 	}
@@ -383,12 +401,12 @@ func toSelectionResponse(s models.QuotationSelection) webQuotation.SelectionResp
 	}
 
 	durationMultiplier, _ := UnitMultiplier(s.TvcDurationSeconds, BaseTvcDurationSeconds)
-	spotsMultiplier, _ := UnitMultiplier(s.Spots, BaseSpotsPerDay)
+	spotsMultiplier, _ := SpotsMultiplier(s.Spots, s.SpotsBase)
 
 	return webQuotation.SelectionResponse{
 		Kind: s.Kind, Mode: s.Mode, SalesPackageId: s.SalesPackageId,
 		SalesPackageName: s.SalesPackageName, TvcDurationSeconds: s.TvcDurationSeconds,
-		Weeks: s.Weeks, Spots: s.Spots, GrossPricePerWeek: perWeek, GrossPrice: s.GrossPrice,
+		Weeks: s.Weeks, Spots: s.Spots, SpotsBase: s.SpotsBase, GrossPricePerWeek: perWeek, GrossPrice: s.GrossPrice,
 		DurationMultiplier: durationMultiplier, SpotsMultiplier: spotsMultiplier,
 		Traffic: s.Traffic, Impressions: s.Impressions, ScreenCount: s.ScreenCount,
 		Items: items,
