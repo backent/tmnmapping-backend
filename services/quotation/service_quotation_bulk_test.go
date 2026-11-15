@@ -50,6 +50,7 @@ func TestBuildSelection_ReadsEveryBuildingInOneRoundTrip(t *testing.T) {
 	d.user.On("FindByRole", mock.Anything, mock.Anything, models.RoleHeadOfSales).
 		Return([]models.User{{Id: 999, Name: "Head"}}, nil)
 	d.user.On("FindById", mock.Anything, mock.Anything, 999).Return(models.User{Id: 999, Name: "Head"}, nil)
+	d.user.On("FindById", mock.Anything, mock.Anything, 111).Return(models.User{Id: 111, Role: models.RoleSales}, nil)
 
 	response := svc.PreviewPricing(context.Background(), previewRequest(ids...), salesActor(111))
 
@@ -78,6 +79,7 @@ func TestBuildSelection_ChargesADuplicateBuildingOnce(t *testing.T) {
 	d.user.On("FindByRole", mock.Anything, mock.Anything, models.RoleHeadOfSales).
 		Return([]models.User{{Id: 999, Name: "Head"}}, nil)
 	d.user.On("FindById", mock.Anything, mock.Anything, 999).Return(models.User{Id: 999, Name: "Head"}, nil)
+	d.user.On("FindById", mock.Anything, mock.Anything, 111).Return(models.User{Id: 111, Role: models.RoleSales}, nil)
 
 	response := svc.PreviewPricing(context.Background(), previewRequest(7, 8, 7, 8, 7), salesActor(111))
 
@@ -102,6 +104,7 @@ func TestBuildSelection_KeepsTheOrderTheClientSent(t *testing.T) {
 	d.user.On("FindByRole", mock.Anything, mock.Anything, models.RoleHeadOfSales).
 		Return([]models.User{{Id: 999, Name: "Head"}}, nil)
 	d.user.On("FindById", mock.Anything, mock.Anything, 999).Return(models.User{Id: 999, Name: "Head"}, nil)
+	d.user.On("FindById", mock.Anything, mock.Anything, 111).Return(models.User{Id: 111, Role: models.RoleSales}, nil)
 
 	response := svc.PreviewPricing(context.Background(), previewRequest(ids...), salesActor(111))
 

@@ -240,14 +240,13 @@ func (repository *RepositoryUserImpl) FindByRole(ctx context.Context, tx *sql.Tx
 	return list, rows.Err()
 }
 
-// FindQuotationOwners lists everyone who may own a quotation, and so hold a brand as
-// its sales PIC: accounts flagged to create quotations, plus every sales admin, who
-// may by role. A plain admin is listed only when flagged: running the system does not
-// make someone a seller.
+// FindQuotationOwners lists everyone who may hold a brand as its sales PIC, and so own
+// its quotations: every user, whatever their role (2026-11-15). Being a PIC does not
+// let someone create quotations themself; an admin or sales admin can enter them on
+// the PIC's behalf. Only admin and sales admin reach this list.
 func (repository *RepositoryUserImpl) FindQuotationOwners(ctx context.Context, tx *sql.Tx) ([]models.User, error) {
-	SQL := "SELECT " + userColumns + " FROM " + models.UserTable +
-		" WHERE can_create_quotations = true OR role = $1 ORDER BY name, id"
-	rows, err := tx.QueryContext(ctx, SQL, models.RoleSalesAdmin)
+	SQL := "SELECT " + userColumns + " FROM " + models.UserTable + " ORDER BY name, id"
+	rows, err := tx.QueryContext(ctx, SQL)
 	if err != nil {
 		return nil, err
 	}

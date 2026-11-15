@@ -56,10 +56,13 @@ type ReturnQuotationRequest struct {
 // PricingPreviewRequest powers the wizard's live summary. It runs the same pricing
 // the server will apply on submit, so the figure a seller sees is the figure they get.
 type PricingPreviewRequest struct {
-	Discount  float64           `json:"discount" validate:"gte=0,lte=100"`
-	TaxRate   float64           `json:"tax_rate" validate:"omitempty,gte=0,lte=1"`
-	Placement *SelectionRequest `json:"placement"`
-	Bonus     *SelectionRequest `json:"bonus"`
+	Discount float64 `json:"discount" validate:"gte=0,lte=100"`
+	// SalesUserId is the owner a quotation admin is entering it for, which picks the
+	// approval track (2026-11-15). Ignored for anyone else: they price their own.
+	SalesUserId int               `json:"sales_user_id"`
+	TaxRate     float64           `json:"tax_rate" validate:"omitempty,gte=0,lte=1"`
+	Placement   *SelectionRequest `json:"placement"`
+	Bonus       *SelectionRequest `json:"bonus"`
 }
 
 type SelectionItemResponse struct {
@@ -112,7 +115,11 @@ type PricingResponse struct {
 // ApprovalHint tells the wizard who would approve at the current discount, before
 // anything is submitted.
 type ApprovalHint struct {
-	Band         string `json:"band"`
+	Band string `json:"band"`
+	// Track is "sales" or "executive" (no Head of Sales), from the owner's role.
+	Track string `json:"approval_track"`
+	// AutoApproved: the owner is the CEO, so it is approved on submit.
+	AutoApproved bool   `json:"auto_approved"`
 	ApproverRole string `json:"approver_role"`
 	ApproverName string `json:"approver_name"`
 	Resolvable   bool   `json:"resolvable"`
@@ -170,7 +177,10 @@ type QuotationResponse struct {
 	TaxRate      float64 `json:"tax_rate"`
 	PaymentTerms string  `json:"payment_terms"`
 
-	Status               string `json:"status"`
+	Status string `json:"status"`
+	// ApprovalTrack is "sales" or "executive" (2026-11-15): fixed at submit, and on a
+	// draft the one its owner's role would take.
+	ApprovalTrack        string `json:"approval_track"`
 	IsEditable           bool   `json:"is_editable"`
 	RequiredApproverName string `json:"required_approver_name"`
 	Version              int    `json:"version"`

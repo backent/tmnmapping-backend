@@ -18,7 +18,8 @@ type RepositoryUserInterface interface {
 	Delete(ctx context.Context, tx *sql.Tx, id int) error
 	CountByRole(ctx context.Context, tx *sql.Tx, role string) (int, error)
 	FindByRole(ctx context.Context, tx *sql.Tx, role string) ([]models.User, error)
-	// FindQuotationOwners lists who may own a quotation or hold a brand as its PIC.
+	// FindQuotationOwners lists who may hold a brand as its PIC and own its
+	// quotations: every user (2026-11-15).
 	FindQuotationOwners(ctx context.Context, tx *sql.Tx) ([]models.User, error)
 	CanCreateOnBehalfOf(ctx context.Context, tx *sql.Tx, actorUserId int, ownerUserId int) (bool, error)
 	// Signatures (2026-11-12): rows are written once and never changed or deleted.

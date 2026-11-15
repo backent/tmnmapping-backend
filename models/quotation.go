@@ -28,9 +28,11 @@ type Quotation struct {
 	Id          int    `json:"id"`
 	QuoteNumber string `json:"quote_number"`
 
-	SalesUserId     int    `json:"sales_user_id"`
-	SalesUsername   string `json:"sales_username"`
-	SalesName       string `json:"sales_name"`
+	SalesUserId   int    `json:"sales_user_id"`
+	SalesUsername string `json:"sales_username"`
+	SalesName     string `json:"sales_name"`
+	// SalesRole is the owner's current role, which picks the approval track of a draft.
+	SalesRole       string `json:"sales_role"`
 	CreatedByUserId int    `json:"created_by_user_id"`
 	CreatedByName   string `json:"created_by_name"`
 
@@ -89,6 +91,10 @@ type Quotation struct {
 	ApprovedByName      string `json:"approved_by_name"`
 	ApprovedByJobTitle  string `json:"approved_by_job_title"`
 	ApprovedSignatureId int    `json:"approved_signature_id"`
+
+	// ApprovalTrack is "sales" or "executive", fixed at submit (2026-11-15). Empty on
+	// a draft, whose track follows its owner's role.
+	ApprovalTrack string `json:"approval_track"`
 }
 
 // QuotationCampaignLine is one selection reduced to what the quotation list shows:
@@ -166,6 +172,8 @@ type NullAbleQuotation struct {
 	SalesUserId             sql.NullInt64
 	SalesUsername           sql.NullString
 	SalesName               sql.NullString
+	SalesRole               sql.NullString
+	ApprovalTrack           sql.NullString
 	CreatedByUserId         sql.NullInt64
 	CreatedByName           sql.NullString
 	CustomerId              sql.NullInt64
@@ -216,6 +224,8 @@ func NullAbleQuotationToQuotation(n NullAbleQuotation) Quotation {
 		SalesUserId:             int(n.SalesUserId.Int64),
 		SalesUsername:           n.SalesUsername.String,
 		SalesName:               n.SalesName.String,
+		SalesRole:               n.SalesRole.String,
+		ApprovalTrack:           n.ApprovalTrack.String,
 		CreatedByUserId:         int(n.CreatedByUserId.Int64),
 		CreatedByName:           n.CreatedByName.String,
 		CustomerId:              int(n.CustomerId.Int64),

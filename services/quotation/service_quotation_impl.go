@@ -351,10 +351,21 @@ func (s *ServiceQuotationImpl) Submit(ctx context.Context, id int, actor Actor) 
 		panic(exceptions.NewBadRequestError(err.Error()))
 	}
 
-	route, err := ResolveApprovalRoute(quotation.Discount, quotation.SalesUserId, s.Thresholds,
+	// The owner's role picks the approval track (2026-11-15): the owner, not whoever
+	// entered the quotation.
+	owner, err := s.RepositoryUser.FindById(ctx, tx, quotation.SalesUserId)
+	helpers.PanicIfError(err)
+
+	route, err := ResolveApprovalRoute(quotation.Discount, owner.Id, owner.Role, s.Thresholds,
 		txDirectory{ctx: ctx, tx: tx, repo: s.RepositoryUser})
 	if err != nil {
 		panic(exceptions.NewBadRequestError(approvalErrorMessage(err)))
+	}
+
+	// A CEO's own quotation in the CEO's band is approved on submit, and prints the
+	// CEO's signature: refuse before anything is written when there is none.
+	if route.AutoApproved && !owner.HasSignature() {
+		panic(exceptions.NewBadRequestError(ErrOwnSignatureRequired.Error()))
 	}
 
 	helpers.PanicIfError(s.RepositoryQuotationInterface.ReplaceSelections(ctx, tx, id, priced))
@@ -366,8 +377,13 @@ func (s *ServiceQuotationImpl) Submit(ctx context.Context, id int, actor Actor) 
 
 	quotation.Status = route.Status
 	quotation.RequiredApproverUserId = route.ApproverId
+	quotation.ApprovalTrack = route.Track
 	applyPricing(&quotation, summary)
 	quotation.ApprovedAt = ""
+	if route.AutoApproved {
+		// Recorded as submitted first, then approved by the owner below.
+		quotation.Status = StatusPendingCEO
+	}
 
 	helpers.PanicIfError(s.RepositoryQuotationInterface.UpdatePricingAndStatus(ctx, tx, quotation))
 
@@ -384,6 +400,10 @@ func (s *ServiceQuotationImpl) Submit(ctx context.Context, id int, actor Actor) 
 		ActorRole: actor.Role, Action: action,
 	}))
 
+	if route.AutoApproved {
+		s.completeApproval(ctx, tx, quotation, owner, route.ApproverRole, AutoApprovedComment)
+	}
+
 	return toResponse(s.mustFind(ctx, tx, id), nil)
 }
 
@@ -394,35 +414,10 @@ func (s *ServiceQuotationImpl) Approve(ctx context.Context, id int, actor Actor)
 
 	quotation := s.mustFindPendingForApprover(ctx, tx, id, actor)
 
-	// The approved document prints the approver's signature, so there must be one
-	// (2026-11-12). Copied as it is now, so later changes leave this document alone.
 	approver, err := s.RepositoryUser.FindById(ctx, tx, actor.UserId)
 	helpers.PanicIfError(err)
-	if !approver.HasSignature() {
-		panic(exceptions.NewBadRequestError(ErrSignatureRequired.Error()))
-	}
 
-	quotation.Status = StatusApproved
-	quotation.ApprovedAt = time.Now().Format(time.RFC3339)
-	quotation.RequiredApproverUserId = 0
-	helpers.PanicIfError(s.RepositoryQuotationInterface.UpdatePricingAndStatus(ctx, tx, quotation))
-
-	helpers.PanicIfError(s.RepositoryQuotationInterface.CreateApproval(ctx, tx, models.QuotationApproval{
-		QuotationId: id, Version: quotation.Version, ActorUserId: actor.UserId,
-		ActorRole: actor.Role, Action: models.ApprovalActionApproved,
-	}))
-
-	helpers.PanicIfError(s.RepositoryQuotationInterface.SetApprovalSignature(ctx, tx, id, models.QuotationApprovalSignature{
-		UserId: approver.Id, Name: approver.Name, JobTitle: approver.JobTitle, SignatureId: approver.SignatureId,
-	}))
-
-	// An approved quotation keeps the brand with its PIC for another term from today.
-	// Nothing is renewed when the brand has moved to another PIC or the term already
-	// expired: expired assignments are history.
-	today := helpers.BusinessToday()
-	_, err = s.RepositorySalesAssignment.RenewExpiry(ctx, tx, quotation.CustomerId, quotation.BrandId,
-		quotation.SalesUserId, today, servicesSalesAssignment.TermExpiry(today))
-	helpers.PanicIfError(err)
+	s.completeApproval(ctx, tx, quotation, approver, actor.Role, "")
 
 	return toResponse(s.mustFind(ctx, tx, id), nil)
 }
@@ -496,7 +491,7 @@ func (s *ServiceQuotationImpl) PreviewPricing(ctx context.Context, request webQu
 
 	return webQuotation.PricingPreviewResponse{
 		Pricing:  toPricingResponse(summary),
-		Approval: s.approvalHint(ctx, tx, request.Discount, actor.UserId),
+		Approval: s.approvalHint(ctx, tx, request.Discount, s.previewOwnerId(request.SalesUserId, actor)),
 		Sections: sections,
 	}
 }
@@ -505,9 +500,18 @@ func (s *ServiceQuotationImpl) PreviewPricing(ctx context.Context, request webQu
 // request when the directory is incomplete -- the wizard should still price.
 func (s *ServiceQuotationImpl) approvalHint(ctx context.Context, tx *sql.Tx, discount float64, ownerId int) webQuotation.ApprovalHint {
 	band := s.Thresholds.GetDiscountBand(discount)
-	hint := webQuotation.ApprovalHint{Band: band, ApproverRole: RoleForBand(band)}
 
-	route, err := ResolveApprovalRoute(discount, ownerId, s.Thresholds,
+	// The owner's role picks the track (2026-11-15). An owner that cannot be loaded
+	// previews the sales track, and submit will say what is wrong.
+	ownerRole := models.RoleSales
+	if owner, err := s.RepositoryUser.FindById(ctx, tx, ownerId); err == nil {
+		ownerRole = owner.Role
+	}
+	track := TrackForOwnerRole(ownerRole)
+
+	hint := webQuotation.ApprovalHint{Band: band, Track: track, ApproverRole: RoleForTrack(band, track)}
+
+	route, err := ResolveApprovalRoute(discount, ownerId, ownerRole, s.Thresholds,
 		txDirectory{ctx: ctx, tx: tx, repo: s.RepositoryUser})
 	if err != nil {
 		hint.Reason = approvalErrorMessage(err)
@@ -520,9 +524,20 @@ func (s *ServiceQuotationImpl) approvalHint(ctx context.Context, tx *sql.Tx, dis
 		hint.ApproverName = approver.Name
 	}
 	hint.ApproverRole = route.ApproverRole
+	hint.AutoApproved = route.AutoApproved
 	hint.Resolvable = true
 
 	return hint
+}
+
+// previewOwnerId is whose quotation the wizard is pricing. A quotation admin entering
+// one for someone else names the owner; everyone else prices their own.
+func (s *ServiceQuotationImpl) previewOwnerId(requested int, actor Actor) int {
+	if requested > 0 && IsQuotationAdmin(actor.Role) {
+		return requested
+	}
+
+	return actor.UserId
 }
 
 func approvalErrorMessage(err error) string {
@@ -560,3 +575,41 @@ func (s *ServiceQuotationImpl) ApprovalSignatureImage(ctx context.Context, id in
 
 	return signature.Content
 }
+
+// completeApproval marks a quotation approved by approver and does everything an
+// approval does: the audit row, the signature snapshot and the assignment renewal.
+// Used by Approve and by a CEO's own quotation, approved on submit (2026-11-15).
+func (s *ServiceQuotationImpl) completeApproval(
+	ctx context.Context, tx *sql.Tx, quotation models.Quotation, approver models.User, role string, comment string,
+) {
+	// The approved document prints the approver's signature, so there must be one
+	// (2026-11-12). Copied as it is now, so later changes leave this document alone.
+	if !approver.HasSignature() {
+		panic(exceptions.NewBadRequestError(ErrSignatureRequired.Error()))
+	}
+
+	quotation.Status = StatusApproved
+	quotation.ApprovedAt = time.Now().Format(time.RFC3339)
+	quotation.RequiredApproverUserId = 0
+	helpers.PanicIfError(s.RepositoryQuotationInterface.UpdatePricingAndStatus(ctx, tx, quotation))
+
+	helpers.PanicIfError(s.RepositoryQuotationInterface.CreateApproval(ctx, tx, models.QuotationApproval{
+		QuotationId: quotation.Id, Version: quotation.Version, ActorUserId: approver.Id,
+		ActorRole: role, Action: models.ApprovalActionApproved, Comment: comment,
+	}))
+
+	helpers.PanicIfError(s.RepositoryQuotationInterface.SetApprovalSignature(ctx, tx, quotation.Id, models.QuotationApprovalSignature{
+		UserId: approver.Id, Name: approver.Name, JobTitle: approver.JobTitle, SignatureId: approver.SignatureId,
+	}))
+
+	// An approved quotation keeps the brand with its PIC for another term from today.
+	// Nothing is renewed when the brand has moved to another PIC or the term already
+	// expired: expired assignments are history.
+	today := helpers.BusinessToday()
+	_, err := s.RepositorySalesAssignment.RenewExpiry(ctx, tx, quotation.CustomerId, quotation.BrandId,
+		quotation.SalesUserId, today, servicesSalesAssignment.TermExpiry(today))
+	helpers.PanicIfError(err)
+}
+
+// AutoApprovedComment is recorded on a CEO's own quotation, approved on submit.
+const AutoApprovedComment = "Approved on submit: the owner is the CEO, the top approver."
