@@ -105,29 +105,29 @@ const (
 // Every authenticated role can read; only admin can write. The two deliberate
 // exceptions are documented inline.
 var Permissions = map[string][]string{
-	PermissionDashboardView: Roles,
+	PermissionDashboardView: StaffRoles,
 
-	PermissionBuildingsView:   Roles,
+	PermissionBuildingsView:   StaffRoles,
 	PermissionBuildingsManage: {RoleAdmin},
 
-	PermissionMappingView: Roles,
+	PermissionMappingView: StaffRoles,
 
-	PermissionPOIsView:   Roles,
+	PermissionPOIsView:   StaffRoles,
 	PermissionPOIsManage: {RoleAdmin},
 
-	PermissionSalesPackagesView:   Roles,
+	PermissionSalesPackagesView:   StaffRoles,
 	PermissionSalesPackagesManage: {RoleAdmin, RoleSalesAdmin, RoleSales},
 
-	PermissionBuildingRestrictionsView:   Roles,
+	PermissionBuildingRestrictionsView:   StaffRoles,
 	PermissionBuildingRestrictionsManage: {RoleAdmin},
 
 	// Saved polygons are a working tool on the map, not master data, and the table
 	// is not user-scoped. Restricting writes would break the mapping page for
 	// every non-admin.
-	PermissionSavedPolygonsView:   Roles,
-	PermissionSavedPolygonsManage: Roles,
+	PermissionSavedPolygonsView:   StaffRoles,
+	PermissionSavedPolygonsManage: StaffRoles,
 
-	PermissionMasterDataView:   Roles,
+	PermissionMasterDataView:   StaffRoles,
 	PermissionMasterDataManage: {RoleAdmin},
 
 	// Unlike the other list screens, /users has no mapping-page dependency forcing
@@ -135,25 +135,25 @@ var Permissions = map[string][]string{
 	PermissionUsersView:   {RoleAdmin},
 	PermissionUsersManage: {RoleAdmin},
 
-	PermissionCustomersView:   Roles,
+	PermissionCustomersView:   StaffRoles,
 	PermissionCustomersManage: {RoleAdmin, RoleSalesAdmin, RoleSales},
 
-	PermissionBrandsView:   Roles,
+	PermissionBrandsView:   StaffRoles,
 	PermissionBrandsManage: {RoleAdmin, RoleSalesAdmin, RoleSales},
 
-	PermissionSalesAssignmentsView: Roles,
+	PermissionSalesAssignmentsView: StaffRoles,
 	// Who holds which brand decides who may quote it, so it is administered, not
 	// self-served: admin and sales admin only.
 	PermissionSalesAssignmentsManage: {RoleAdmin, RoleSalesAdmin},
 
-	PermissionRateCardsView:    Roles,
+	PermissionRateCardsView:    StaffRoles,
 	PermissionRateCardsManage:  {RoleAdmin, RoleSalesAdmin},
 	PermissionRateCardsPublish: {RoleAdmin, RoleSalesAdmin},
 
-	PermissionBuildingPricesView:   Roles,
+	PermissionBuildingPricesView:   StaffRoles,
 	PermissionBuildingPricesManage: {RoleAdmin, RoleSalesAdmin, RoleSales},
 
-	PermissionBuildingProjectsView:   Roles,
+	PermissionBuildingProjectsView:   StaffRoles,
 	PermissionBuildingProjectsManage: {RoleAdmin},
 
 	// Landlord contract values follow the finance hierarchy, not the sales one:
@@ -161,8 +161,8 @@ var Permissions = map[string][]string{
 	// deliberately absent -- revisit if margin per building becomes a sales tool.
 	PermissionBuildingProjectsFinance: {RoleAdmin, RoleHeadOfBusinessControl, RoleCEO},
 
-	PermissionQuotationsView:   Roles,
-	PermissionQuotationsManage: Roles,
+	PermissionQuotationsView:   StaffRoles,
+	PermissionQuotationsManage: StaffRoles,
 
 	// admin is deliberately absent: approval authority follows the sales
 	// hierarchy, not system administration.

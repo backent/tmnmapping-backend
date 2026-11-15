@@ -255,9 +255,10 @@ func TestRequirePermission_DeniesRoleThatDoesNotWith403(t *testing.T) {
 	assert.Empty(t, userId, "handler must not run")
 }
 
-// A read permission is held by every role, so the same route works for all of them.
+// A read permission is held by every staff role, so the same route works for all of
+// them. Freelance holds none (2026-11-15).
 func TestRequirePermission_SharedReadAllowsEveryRole(t *testing.T) {
-	for _, role := range models.Roles {
+	for _, role := range models.StaffRoles {
 		t.Run(role, func(t *testing.T) {
 			f := newAuthFixture(t)
 			f.expectUser(1, role)

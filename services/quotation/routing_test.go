@@ -156,7 +156,7 @@ func TestResolveApprovalRoute_SalesTrack(t *testing.T) {
 
 func TestTrackForOwnerRole(t *testing.T) {
 	assert.Equal(t, quotation.TrackSales, quotation.TrackForOwnerRole(models.RoleSales))
-	for _, role := range []string{models.RoleSalesAdmin, models.RoleAdmin, models.RoleHeadOfSales, models.RoleHeadOfBusinessControl, models.RoleCEO, "anything"} {
+	for _, role := range []string{models.RoleFreelance, models.RoleSalesAdmin, models.RoleAdmin, models.RoleHeadOfSales, models.RoleHeadOfBusinessControl, models.RoleCEO, "anything"} {
 		assert.Equal(t, quotation.TrackExecutive, quotation.TrackForOwnerRole(role), role)
 	}
 }

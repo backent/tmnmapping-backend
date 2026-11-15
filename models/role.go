@@ -12,6 +12,10 @@ const (
 	RoleHeadOfSales           = "head_of_sales"
 	RoleHeadOfBusinessControl = "head_of_business_control"
 	RoleCEO                   = "ceo"
+	// RoleFreelance is a seller with no access to the app (2026-11-15). The account
+	// signs in like any other but holds no permission; a sales admin or admin enters
+	// their quotations, which they own and which go to Business Control or the CEO.
+	RoleFreelance = "freelance"
 )
 
 // Sales group values, used by the quotation wizard to scope customer visibility.
@@ -21,12 +25,14 @@ const (
 	SalesGroupFreelancer    = "freelancer"
 )
 
-// Roles is every role the application recognises, in ascending order of authority.
+// StaffRoles are the roles that use the application, in ascending order of
+// authority. "Every role" in the permission map means these: a freelancer, who has
+// no access at all, is deliberately not among them.
 //
 // This file describes the org chart and nothing more. What a given feature does
 // with these roles belongs to that feature — quotation approval bands, for one,
 // live in services/quotation.
-var Roles = []string{
+var StaffRoles = []string{
 	RoleSales,
 	RoleSalesAdmin,
 	RoleHeadOfSales,
@@ -34,6 +40,9 @@ var Roles = []string{
 	RoleCEO,
 	RoleAdmin,
 }
+
+// Roles is every role the application recognises: the staff roles and freelance.
+var Roles = append(append([]string{}, StaffRoles...), RoleFreelance)
 
 // legacyRoleAliases maps the pre-Phase-0 vocabulary onto the current one.
 // Migration 015 rewrites the column, so these only matter for rows written by
