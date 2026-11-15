@@ -273,12 +273,12 @@ func (r *RepositoryQuotationImpl) ReplaceSelections(ctx context.Context, tx *sql
 	for _, selection := range selections {
 		var selectionId int
 		SQL := `INSERT INTO ` + models.QuotationSelectionTable + ` (quotation_id, kind, mode,
-			sales_package_id, sales_package_name, tvc_duration_seconds, weeks, spots,
+			sales_package_id, sales_package_name, tvc_duration_seconds, weeks, spots, spots_base,
 			gross_price, traffic, impressions, screen_count)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`
 		err := tx.QueryRowContext(ctx, SQL, quotationId, selection.Kind, selection.Mode,
 			nullIfZero(selection.SalesPackageId), nullIfEmpty(selection.SalesPackageName),
-			selection.TvcDurationSeconds, selection.Weeks, selection.Spots,
+			selection.TvcDurationSeconds, selection.Weeks, selection.Spots, selection.SpotsBase,
 			selection.GrossPrice, selection.Traffic, selection.Impressions, selection.ScreenCount,
 		).Scan(&selectionId)
 		if err != nil {
@@ -295,7 +295,7 @@ func (r *RepositoryQuotationImpl) ReplaceSelections(ctx context.Context, tx *sql
 
 func (r *RepositoryQuotationImpl) FindSelections(ctx context.Context, tx *sql.Tx, quotationId int) ([]models.QuotationSelection, error) {
 	SQL := `SELECT id, quotation_id, kind, mode, COALESCE(sales_package_id,0), COALESCE(sales_package_name,''),
-		tvc_duration_seconds, weeks, spots, gross_price, traffic, impressions, screen_count
+		tvc_duration_seconds, weeks, spots, spots_base, gross_price, traffic, impressions, screen_count
 		FROM ` + models.QuotationSelectionTable + ` WHERE quotation_id = $1 ORDER BY kind DESC`
 
 	rows, err := tx.QueryContext(ctx, SQL, quotationId)
@@ -307,7 +307,7 @@ func (r *RepositoryQuotationImpl) FindSelections(ctx context.Context, tx *sql.Tx
 	for rows.Next() {
 		var s models.QuotationSelection
 		if err := rows.Scan(&s.Id, &s.QuotationId, &s.Kind, &s.Mode, &s.SalesPackageId,
-			&s.SalesPackageName, &s.TvcDurationSeconds, &s.Weeks, &s.Spots,
+			&s.SalesPackageName, &s.TvcDurationSeconds, &s.Weeks, &s.Spots, &s.SpotsBase,
 			&s.GrossPrice, &s.Traffic, &s.Impressions, &s.ScreenCount); err != nil {
 			rows.Close()
 			return nil, err

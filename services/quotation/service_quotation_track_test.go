@@ -225,3 +225,42 @@ func TestFindById_ApprovalTrack(t *testing.T) {
 		})
 	}
 }
+
+// The seller's spots base is what prices a selection (2026-11-15): 180 spots costs
+// three base units on 60 and two on 90, and the base is stored with the selection.
+func TestPreviewPricing_PricesSpotsOnTheChosenBase(t *testing.T) {
+	for _, tc := range []struct {
+		base, multiplier int
+	}{{60, 3}, {90, 2}} {
+		svc, d, assertMock := newQuotationService(t, true)
+
+		d.user.On("FindById", mock.Anything, mock.Anything, 111).Return(models.User{Id: 111, Role: models.RoleSales}, nil)
+		d.user.On("FindById", mock.Anything, mock.Anything, 10).Return(models.User{Id: 10, Name: "Ayu"}, nil)
+		approverDirectory(d)
+		priceable(d)
+
+		request := previewRequest(1)
+		request.Placement.Spots, request.Placement.SpotsBase = 180, tc.base
+
+		response := svc.PreviewPricing(context.Background(), request, salesActor(111))
+
+		assert.Equal(t, int64(1_000_000*4*tc.multiplier), response.Pricing.PlacementGross, "base %d", tc.base)
+		assert.Equal(t, tc.base, response.Sections[0].SpotsBase)
+		assert.Equal(t, tc.multiplier, response.Sections[0].SpotsMultiplier)
+		assertMock()
+	}
+}
+
+// An off-ladder pair is refused with the allowed values named.
+func TestPreviewPricing_RefusesSpotsOffTheChosenBase(t *testing.T) {
+	svc, d, assertMock := newQuotationService(t, false)
+	priceable(d)
+
+	request := previewRequest(1)
+	request.Placement.Spots, request.Placement.SpotsBase = 120, 90
+
+	assert.PanicsWithValue(t,
+		exceptions.NewBadRequestError(service.ErrSpotsUnit.Error()),
+		func() { svc.PreviewPricing(context.Background(), request, salesActor(111)) })
+	assertMock()
+}

@@ -27,7 +27,7 @@ func previewRequest(ids ...int) webQuotation.PricingPreviewRequest {
 		Discount: 50,
 		Placement: &webQuotation.SelectionRequest{
 			Mode: models.SelectionModeBuilding, BuildingIds: ids,
-			TvcDurationSeconds: 15, Weeks: 4, Spots: 180,
+			TvcDurationSeconds: 15, Weeks: 4, Spots: 90, SpotsBase: 90, // the base unit
 		},
 	}
 }

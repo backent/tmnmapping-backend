@@ -17,6 +17,10 @@ type SelectionRequest struct {
 	TvcDurationSeconds int `json:"tvc_duration_seconds" validate:"required,gt=0"`
 	Weeks              int `json:"weeks" validate:"required,gt=0"`
 	Spots              int `json:"spots" validate:"required,gt=0"`
+	// SpotsBase is the base the spots are a multiple of: 60 or 90 (2026-11-15). 180
+	// spots is 60 × 3 or 90 × 2, so the seller's choice is sent. Missing, the server
+	// infers it (90 where both fit).
+	SpotsBase int `json:"spots_base" validate:"omitempty,oneof=60 90"`
 }
 
 type CreateQuotationRequest struct {
@@ -84,6 +88,7 @@ type SelectionResponse struct {
 	TvcDurationSeconds int    `json:"tvc_duration_seconds"`
 	Weeks              int    `json:"weeks"`
 	Spots              int    `json:"spots"`
+	SpotsBase          int    `json:"spots_base"`
 	GrossPricePerWeek  int64  `json:"gross_price_per_week"`
 	GrossPrice         int64  `json:"gross_price"`
 

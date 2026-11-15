@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 )
 
 // DefaultTaxRate is Indonesian PPN as it applies to TMN today: 11%, charged on the
@@ -17,21 +18,29 @@ const DefaultTaxRate = 0.11
 // Campaign base units.
 //
 // Every price in the system -- a building's weekly rate and a sales package's alike
-// -- buys ONE unit: a 15-second spot, shown 180 times per day per screen, for one
-// week. A longer spot or a higher frequency is a multiple of that unit and multiplies
-// the rate, which is why a 30-second / 360-spot campaign costs four times a
-// 15-second / 180-spot one over the same weeks.
+// -- buys ONE unit for one week: a 15-second spot, shown either 60 or 90 times per day
+// per screen (2026-11-15; it was 180). Both spot bases cost the base rate, and a
+// higher frequency is a multiple of the base the seller picked: 120 spots is 60 × 2,
+// 270 spots is 90 × 3. A value both bases reach (180 is 60 × 3 or 90 × 2) is offered
+// twice and priced by the base chosen, so a selection stores its spots base.
 //
 // These are constants rather than settings because they define what a stored price
-// MEANS. Changing one would silently reprice every building and package already in
-// the database -- a data migration, not a configuration change.
+// MEANS. Changing one silently reprices every building and package already in the
+// database -- a data migration, not a configuration change.
 const (
 	BaseTvcDurationSeconds = 15
-	BaseSpotsPerDay        = 180
+
+	// LegacySpotsBase is the spot base before 2026-11-15. Selections priced then keep
+	// it, so their multiplier still reads as it was priced; they are never repriced
+	// with it.
+	LegacySpotsBase = 180
 
 	// MaxUnitMultiplier caps how far a campaign can scale off the base unit.
 	MaxUnitMultiplier = 5
 )
+
+// SpotsBases are the spot bases a campaign may be priced on, both at the base rate.
+var SpotsBases = []int{60, 90}
 
 var (
 	ErrDiscountRange = errors.New("discount must be between 0 and 100")
@@ -39,7 +48,9 @@ var (
 	ErrAmountRange   = errors.New("amount is not a safe whole rupiah value")
 
 	ErrTvcDurationUnit = fmt.Errorf("tvc duration must be one of %v seconds", AllowedTvcDurations())
-	ErrSpotsUnit       = fmt.Errorf("spots per day must be one of %v", AllowedSpots())
+	ErrSpotsUnit       = fmt.Errorf("spots per day must be a multiple of 60 or 90, up to %d times: %v",
+		MaxUnitMultiplier, AllowedSpots())
+	ErrSpotsBase = fmt.Errorf("the spots base must be one of %v", SpotsBases)
 )
 
 // AllowedTvcDurations and AllowedSpots are the values a campaign may take: the base
@@ -47,7 +58,22 @@ var (
 // and the server refuses anything else rather than pricing a value nobody quoted.
 func AllowedTvcDurations() []int { return unitLadder(BaseTvcDurationSeconds) }
 
-func AllowedSpots() []int { return unitLadder(BaseSpotsPerDay) }
+// AllowedSpots lists every spots value either base reaches, each once, ascending.
+func AllowedSpots() []int {
+	seen := map[int]bool{}
+	spots := []int{}
+	for _, base := range SpotsBases {
+		for _, value := range unitLadder(base) {
+			if !seen[value] {
+				seen[value] = true
+				spots = append(spots, value)
+			}
+		}
+	}
+	sort.Ints(spots)
+
+	return spots
+}
 
 func unitLadder(base int) []int {
 	ladder := make([]int, 0, MaxUnitMultiplier)
@@ -75,19 +101,57 @@ func UnitMultiplier(value int, base int) (int, bool) {
 	return multiplier, true
 }
 
+// IsSpotsBase reports whether base is one a campaign may be priced on now.
+func IsSpotsBase(base int) bool {
+	for _, b := range SpotsBases {
+		if b == base {
+			return true
+		}
+	}
+
+	return false
+}
+
+// InferSpotsBase picks a base for a spots value that came without one: an older
+// client, or a selection stored before 2026-11-15 being repriced. 90 wins where both
+// reach the value (so 180 is 90 × 2); 0 means neither does.
+func InferSpotsBase(spots int) int {
+	for _, base := range []int{90, 60} {
+		if _, ok := UnitMultiplier(spots, base); ok {
+			return base
+		}
+	}
+
+	return 0
+}
+
+// SpotsMultiplier is how many base units a spots value buys on its base. It reads a
+// legacy base too, so a selection priced before 2026-11-15 shows the multiplier it
+// was priced with; only SelectionGross refuses one.
+func SpotsMultiplier(spots int, base int) (int, bool) {
+	if !IsSpotsBase(base) && base != LegacySpotsBase {
+		return 0, false
+	}
+
+	return UnitMultiplier(spots, base)
+}
+
 // SelectionGross is one selection's gross, before any discount:
 //
-//	gross = rate_per_week × weeks × (duration / 15) × (spots / 180)
+//	gross = rate_per_week × weeks × (duration / 15) × (spots / spots base)
 //
 // The rate is what the building or package costs for one base unit for one week, so
-// all three campaign dimensions multiply through it.
-func SelectionGross(baseRatePerWeek int64, weeks int, durationSeconds int, spots int) (int64, error) {
+// all three campaign dimensions multiply through it. The spots base is 60 or 90.
+func SelectionGross(baseRatePerWeek int64, weeks int, durationSeconds int, spots int, spotsBase int) (int64, error) {
 	durationMultiplier, ok := UnitMultiplier(durationSeconds, BaseTvcDurationSeconds)
 	if !ok {
 		return 0, ErrTvcDurationUnit
 	}
 
-	spotsMultiplier, ok := UnitMultiplier(spots, BaseSpotsPerDay)
+	if !IsSpotsBase(spotsBase) {
+		return 0, ErrSpotsBase
+	}
+	spotsMultiplier, ok := UnitMultiplier(spots, spotsBase)
 	if !ok {
 		return 0, ErrSpotsUnit
 	}
