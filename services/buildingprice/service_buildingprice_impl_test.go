@@ -13,7 +13,19 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
+var testActor = service.Actor{UserId: 42, Role: "sales_admin"}
+
 func newService(t *testing.T) (service.ServiceBuildingPriceInterface, *mocks.MockRepositoryBuildingPrice, *mocks.MockRepositoryBuilding) {
+	t.Helper()
+
+	svc, prices, buildings, _ := newServiceWithHistory(t)
+
+	return svc, prices, buildings
+}
+
+// newServiceWithHistory also returns the history mock, which accepts any write so a
+// test can read back what was recorded.
+func newServiceWithHistory(t *testing.T) (service.ServiceBuildingPriceInterface, *mocks.MockRepositoryBuildingPrice, *mocks.MockRepositoryBuilding, *mocks.MockRepositoryChangeHistory) {
 	t.Helper()
 
 	db, sqlMock := testutil.NewMockDB(t)
@@ -22,8 +34,11 @@ func newService(t *testing.T) (service.ServiceBuildingPriceInterface, *mocks.Moc
 
 	prices := &mocks.MockRepositoryBuildingPrice{}
 	buildings := &mocks.MockRepositoryBuilding{}
+	history := &mocks.MockRepositoryChangeHistory{}
+	history.On("RecordBuildingPriceChanges", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	history.On("CreateImportBatch", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
-	return service.NewServiceBuildingPriceImpl(db, prices, buildings), prices, buildings
+	return service.NewServiceBuildingPriceImpl(db, prices, buildings, history), prices, buildings, history
 }
 
 func knownBuildings(b *mocks.MockRepositoryBuilding, codes map[string]int) {
@@ -41,7 +56,7 @@ func TestImport_DryRunCountsWithoutWriting(t *testing.T) {
 	prices.On("FindAllPrices", mock.Anything, mock.Anything).Return(map[int]int64{1: 1000, 2: 2000}, nil)
 	knownBuildings(buildings, map[string]int{"B1": 1, "B2": 2, "B3": 3})
 
-	result := svc.Import(context.Background(), []byte(threeRows), "csv", true)
+	result := svc.Import(context.Background(), []byte(threeRows), "csv", "prices.xlsx", true, testActor)
 
 	assert.True(t, result.DryRun)
 	assert.False(t, result.Imported)
@@ -61,7 +76,7 @@ func TestImport_ApplyWritesOnlyChangedRows(t *testing.T) {
 	prices.On("Upsert", mock.Anything, mock.Anything, 2, int64(2500)).Return(nil)
 	prices.On("Upsert", mock.Anything, mock.Anything, 3, int64(3000)).Return(nil)
 
-	result := svc.Import(context.Background(), []byte(threeRows), "csv", false)
+	result := svc.Import(context.Background(), []byte(threeRows), "csv", "prices.xlsx", false, testActor)
 
 	assert.True(t, result.Imported)
 	assert.False(t, result.DryRun)
@@ -78,7 +93,7 @@ func TestImport_AcceptsTheRateCardWorkbookAsItIs(t *testing.T) {
 
 	workbook := "Building Type,IRIS Building ID,Building Name,Pick Building Rate,Round Up\n" +
 		"Apartment,B000006,Kubikahomy Apartment - Tower,1083600,1100000\n"
-	result := svc.Import(context.Background(), []byte(workbook), "csv", true)
+	result := svc.Import(context.Background(), []byte(workbook), "csv", "prices.xlsx", true, testActor)
 
 	assert.Empty(t, result.Errors)
 	assert.Equal(t, 1, result.Created)
@@ -99,7 +114,7 @@ func TestImport_PreviewListsRejectedRowsWithoutWriting(t *testing.T) {
 	svc, prices, buildings := newService(t)
 	mixedFixtures(prices, buildings)
 
-	result := svc.Import(context.Background(), []byte(mixedFile), "csv", true)
+	result := svc.Import(context.Background(), []byte(mixedFile), "csv", "prices.xlsx", true, testActor)
 
 	assert.True(t, result.DryRun)
 	assert.Equal(t, 1, result.Created, "B1 is valid")
@@ -114,7 +129,7 @@ func TestImport_ApplyWritesValidRowsAndLeavesTheRestOut(t *testing.T) {
 	mixedFixtures(prices, buildings)
 	prices.On("Upsert", mock.Anything, mock.Anything, 1, int64(4000)).Return(nil)
 
-	result := svc.Import(context.Background(), []byte(mixedFile), "csv", false)
+	result := svc.Import(context.Background(), []byte(mixedFile), "csv", "prices.xlsx", false, testActor)
 
 	assert.True(t, result.Imported)
 	assert.Len(t, result.Errors, 2)

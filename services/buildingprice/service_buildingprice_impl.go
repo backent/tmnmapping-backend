@@ -12,6 +12,7 @@ import (
 	"github.com/malikabdulaziz/tmn-backend/models"
 	repositoriesBuilding "github.com/malikabdulaziz/tmn-backend/repositories/building"
 	repositoriesBuildingPrice "github.com/malikabdulaziz/tmn-backend/repositories/buildingprice"
+	repositoriesChangeHistory "github.com/malikabdulaziz/tmn-backend/repositories/changehistory"
 	"github.com/malikabdulaziz/tmn-backend/spreadsheets"
 	"github.com/malikabdulaziz/tmn-backend/web"
 	webBuildingPrice "github.com/malikabdulaziz/tmn-backend/web/buildingprice"
@@ -21,17 +22,20 @@ type ServiceBuildingPriceImpl struct {
 	DB                      *sql.DB
 	RepositoryBuildingPrice repositoriesBuildingPrice.RepositoryBuildingPriceInterface
 	RepositoryBuilding      repositoriesBuilding.RepositoryBuildingInterface
+	RepositoryChangeHistory repositoriesChangeHistory.RepositoryChangeHistoryInterface
 }
 
 func NewServiceBuildingPriceImpl(
 	db *sql.DB,
 	repoPrice repositoriesBuildingPrice.RepositoryBuildingPriceInterface,
 	repoBuilding repositoriesBuilding.RepositoryBuildingInterface,
+	repoChangeHistory repositoriesChangeHistory.RepositoryChangeHistoryInterface,
 ) ServiceBuildingPriceInterface {
 	return &ServiceBuildingPriceImpl{
 		DB:                      db,
 		RepositoryBuildingPrice: repoPrice,
 		RepositoryBuilding:      repoBuilding,
+		RepositoryChangeHistory: repoChangeHistory,
 	}
 }
 
@@ -54,18 +58,38 @@ func (s *ServiceBuildingPriceImpl) FindAll(ctx context.Context, request webBuild
 	return responses, total
 }
 
-func (s *ServiceBuildingPriceImpl) Upsert(ctx context.Context, request webBuildingPrice.UpsertBuildingPriceRequest) webBuildingPrice.BuildingPriceResponse {
+// Upsert sets one building's price from the form, and records who set it.
+//
+// Saving the price a building already has writes nothing -- neither the price, so
+// updated_at still means "when this price last changed", nor a history entry.
+func (s *ServiceBuildingPriceImpl) Upsert(ctx context.Context, request webBuildingPrice.UpsertBuildingPriceRequest, actor Actor) webBuildingPrice.BuildingPriceResponse {
 	tx, err := s.DB.Begin()
 	helpers.PanicIfError(err)
 	defer helpers.CommitOrRollback(tx)
 
-	if _, err := s.RepositoryBuilding.FindById(ctx, tx, request.BuildingId); err == sql.ErrNoRows {
+	building, err := s.RepositoryBuilding.FindById(ctx, tx, request.BuildingId)
+	if err == sql.ErrNoRows {
 		panic(exceptions.NewBadRequestError("building not found"))
-	} else {
+	}
+	helpers.PanicIfError(err)
+
+	var before *int64
+	current, err := s.RepositoryBuildingPrice.FindByBuildingId(ctx, tx, request.BuildingId)
+	switch {
+	case err == sql.ErrNoRows:
+	case err != nil:
 		helpers.PanicIfError(err)
+	case current.PriceIdrPerWeek == request.PriceIdrPerWeek:
+		return toResponse(current)
+	default:
+		before = pricePtr(current.PriceIdrPerWeek)
 	}
 
 	helpers.PanicIfError(s.RepositoryBuildingPrice.Upsert(ctx, tx, request.BuildingId, request.PriceIdrPerWeek))
+	helpers.PanicIfError(s.RepositoryChangeHistory.RecordBuildingPriceChanges(ctx, tx, []models.BuildingPriceChange{
+		priceChange(building, before, pricePtr(request.PriceIdrPerWeek), actor,
+			models.ChangeSourceForm, helpers.NewUUID(), ""),
+	}))
 
 	saved, err := s.RepositoryBuildingPrice.FindByBuildingId(ctx, tx, request.BuildingId)
 	helpers.PanicIfError(err)
@@ -73,21 +97,29 @@ func (s *ServiceBuildingPriceImpl) Upsert(ctx context.Context, request webBuildi
 	return toResponse(saved)
 }
 
-func (s *ServiceBuildingPriceImpl) Delete(ctx context.Context, buildingId int) {
+func (s *ServiceBuildingPriceImpl) Delete(ctx context.Context, buildingId int, actor Actor) {
 	tx, err := s.DB.Begin()
 	helpers.PanicIfError(err)
 	defer helpers.CommitOrRollback(tx)
 
-	if _, err := s.RepositoryBuildingPrice.FindByBuildingId(ctx, tx, buildingId); err == sql.ErrNoRows {
+	current, err := s.RepositoryBuildingPrice.FindByBuildingId(ctx, tx, buildingId)
+	if err == sql.ErrNoRows {
 		panic(exceptions.NewNotFoundError("that building has no price"))
-	} else {
-		helpers.PanicIfError(err)
 	}
+	helpers.PanicIfError(err)
 
 	helpers.PanicIfError(s.RepositoryBuildingPrice.Delete(ctx, tx, buildingId))
+
+	// The history points at the building, which stays, so the deletion is still
+	// read back under that building after its price row is gone.
+	building := models.Building{Id: buildingId, Name: current.BuildingName, IrisCode: current.BuildingIrisCode}
+	helpers.PanicIfError(s.RepositoryChangeHistory.RecordBuildingPriceChanges(ctx, tx, []models.BuildingPriceChange{
+		priceChange(building, pricePtr(current.PriceIdrPerWeek), nil, actor,
+			models.ChangeSourceForm, helpers.NewUUID(), ""),
+	}))
 }
 
-func (s *ServiceBuildingPriceImpl) Import(ctx context.Context, fileBytes []byte, fileType string, dryRun bool) web.ImportResult {
+func (s *ServiceBuildingPriceImpl) Import(ctx context.Context, fileBytes []byte, fileType string, fileName string, dryRun bool, actor Actor) web.ImportResult {
 	rows := parseUpload(fileBytes, fileType)
 
 	tx, err := s.DB.Begin()
@@ -101,8 +133,9 @@ func (s *ServiceBuildingPriceImpl) Import(ctx context.Context, fileBytes []byte,
 	helpers.PanicIfError(err)
 
 	type pending struct {
-		buildingId int
-		price      int64
+		building models.Building
+		price    int64
+		before   *int64
 	}
 	var queue []pending
 	seen := map[string]int{}
@@ -157,7 +190,7 @@ func (s *ServiceBuildingPriceImpl) Import(ctx context.Context, fileBytes []byte,
 		}
 		helpers.PanicIfError(err)
 
-		queue = append(queue, pending{buildingId: building.Id, price: price})
+		queue = append(queue, pending{building: building, price: price})
 	}
 
 	// A bad row is reported and left out; the valid rows still apply. The preview
@@ -167,13 +200,14 @@ func (s *ServiceBuildingPriceImpl) Import(ctx context.Context, fileBytes []byte,
 	// 1,624 -- could never be uploaded as it is.
 	var changes []pending
 	for _, item := range queue {
-		current, had := existing[item.buildingId]
+		current, had := existing[item.building.Id]
 		switch {
 		case !had:
 			result.Created++
 			changes = append(changes, item)
 		case current != item.price:
 			result.Updated++
+			item.before = pricePtr(current)
 			changes = append(changes, item)
 		default:
 			result.Unchanged++
@@ -185,8 +219,31 @@ func (s *ServiceBuildingPriceImpl) Import(ctx context.Context, fileBytes []byte,
 		return *result
 	}
 
+	// The batch goes first: every change row points at it. Each building is its own
+	// save (change id); the upload as a whole is the batch.
+	batchId := helpers.NewUUID()
+	helpers.PanicIfError(s.RepositoryChangeHistory.CreateImportBatch(ctx, tx, models.ImportBatch{
+		Id:             batchId,
+		Kind:           models.ImportBatchKindBuildingPrices,
+		FileName:       fileName,
+		ActorUserId:    actor.UserId,
+		ActorRole:      actor.Role,
+		RowCount:       result.Rows,
+		CreatedCount:   result.Created,
+		UpdatedCount:   result.Updated,
+		UnchangedCount: result.Unchanged,
+	}))
+
+	// Exactly the rows that change are written and logged; an unchanged row is
+	// neither rewritten nor recorded.
+	history := make([]models.BuildingPriceChange, 0, len(changes))
 	for _, item := range changes {
-		helpers.PanicIfError(s.RepositoryBuildingPrice.Upsert(ctx, tx, item.buildingId, item.price))
+		helpers.PanicIfError(s.RepositoryBuildingPrice.Upsert(ctx, tx, item.building.Id, item.price))
+		history = append(history, priceChange(item.building, item.before, pricePtr(item.price), actor,
+			models.ChangeSourceImport, helpers.NewUUID(), batchId))
+	}
+	if len(history) > 0 {
+		helpers.PanicIfError(s.RepositoryChangeHistory.RecordBuildingPriceChanges(ctx, tx, history))
 	}
 	result.Imported = true
 

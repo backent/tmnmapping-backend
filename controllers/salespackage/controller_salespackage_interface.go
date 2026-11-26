@@ -14,4 +14,5 @@ type ControllerSalesPackageInterface interface {
 	Delete(w http.ResponseWriter, r *http.Request, p httprouter.Params)
 	Import(w http.ResponseWriter, r *http.Request, p httprouter.Params)
 	Export(w http.ResponseWriter, r *http.Request, p httprouter.Params)
+	FindChanges(w http.ResponseWriter, r *http.Request, p httprouter.Params)
 }

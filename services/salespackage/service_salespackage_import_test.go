@@ -80,7 +80,7 @@ func TestSalesPackageImport_MatchesBuildingsByIrisCode(t *testing.T) {
 		[]int{10, 20},
 	).Return(models.SalesPackage{Id: 1, Name: "Package X"}, nil)
 
-	responses := svc.Import(context.Background(), []byte(csvData), "csv")
+	responses := svc.Import(context.Background(), []byte(csvData), "csv", "packages.csv", testActor)
 
 	assert.Len(t, responses, 1)
 	repoPkg.AssertExpectations(t)
@@ -107,7 +107,7 @@ func TestSalesPackageImport_IrisCodeWinsOverBuildingName(t *testing.T) {
 	repoPkg.On("Create", mock.Anything, mock.AnythingOfType("*sql.Tx"), mock.Anything, []int{20, 30}).
 		Return(models.SalesPackage{Id: 1, Name: "Package X"}, nil)
 
-	svc.Import(context.Background(), []byte(csvData), "csv")
+	svc.Import(context.Background(), []byte(csvData), "csv", "packages.csv", testActor)
 
 	repoPkg.AssertExpectations(t)
 	assert.NoError(t, sqlMock.ExpectationsWereMet())
@@ -139,7 +139,7 @@ func TestSalesPackageImport_UpdatesAnExistingPackageInPlace(t *testing.T) {
 	repoPkg.On("Update", mock.Anything, mock.AnythingOfType("*sql.Tx"), existing, []int{10}).
 		Return(existing, nil)
 
-	responses := svc.Import(context.Background(), []byte(csvData), "csv")
+	responses := svc.Import(context.Background(), []byte(csvData), "csv", "packages.csv", testActor)
 
 	require.Len(t, responses, 1)
 	assert.Equal(t, 7, responses[0].Id)
@@ -169,7 +169,7 @@ func TestSalesPackageImport_ReportsEveryUnmatchedRow(t *testing.T) {
 
 	repoBuilding.On("FindAllDropdown", mock.Anything, mock.AnythingOfType("*sql.Tx")).Return(importBuildings(), nil)
 
-	err := importBadRequest(t, func() { svc.Import(context.Background(), []byte(csvData), "csv") })
+	err := importBadRequest(t, func() { svc.Import(context.Background(), []byte(csvData), "csv", "packages.csv", testActor) })
 
 	assert.Equal(t, "2 row(s) could not be matched to a building.", err.Error)
 	extras := err.Extras.(map[string]interface{})
@@ -199,7 +199,7 @@ func TestSalesPackageImport_DetectsDuplicatesAcrossIrisAndName(t *testing.T) {
 
 	repoBuilding.On("FindAllDropdown", mock.Anything, mock.AnythingOfType("*sql.Tx")).Return(importBuildings(), nil)
 
-	err := importBadRequest(t, func() { svc.Import(context.Background(), []byte(csvData), "csv") })
+	err := importBadRequest(t, func() { svc.Import(context.Background(), []byte(csvData), "csv", "packages.csv", testActor) })
 
 	assert.Contains(t, err.Error, "Duplicate rows found")
 	dupes := toJSON(t, err.Extras.(map[string]interface{})["duplicates"])
@@ -224,7 +224,7 @@ func TestSalesPackageImport_RefusesAnAmbiguousPackageName(t *testing.T) {
 		Return([]models.SalesPackage{{Id: 1, Name: "Twin"}, {Id: 2, Name: "Twin"}}, nil)
 
 	err := importBadRequest(t, func() {
-		svc.Import(context.Background(), []byte("Name,IRIS Code\nTwin,TB0432\n"), "csv")
+		svc.Import(context.Background(), []byte("Name,IRIS Code\nTwin,TB0432\n"), "csv", "packages.csv", testActor)
 	})
 
 	assert.Contains(t, err.Error, `2 sales packages are named "Twin"`)
@@ -246,7 +246,7 @@ func TestSalesPackageImport_RefusesAnIrisCodeSharedByTwoBuildings(t *testing.T) 
 	repoBuilding.On("FindAllDropdown", mock.Anything, mock.AnythingOfType("*sql.Tx")).Return(buildings, nil)
 
 	err := importBadRequest(t, func() {
-		svc.Import(context.Background(), []byte("Name,IRIS Code\nPackage X,TB0432\n"), "csv")
+		svc.Import(context.Background(), []byte("Name,IRIS Code\nPackage X,TB0432\n"), "csv", "packages.csv", testActor)
 	})
 
 	assert.Contains(t, toJSON(t, err.Extras.(map[string]interface{})["row_errors"]), "IRIS code matches 2 buildings")
@@ -262,7 +262,7 @@ func TestSalesPackageImport_NeedsABuildingColumn(t *testing.T) {
 
 	assert.PanicsWithValue(t,
 		exceptions.BadRequestError{Error: "Missing required column: iris_code or building_name"},
-		func() { svc.Import(context.Background(), []byte("Name,Notes\nPackage X,hello\n"), "csv") },
+		func() { svc.Import(context.Background(), []byte("Name,Notes\nPackage X,hello\n"), "csv", "packages.csv", testActor) },
 	)
 	assert.NoError(t, sqlMock.ExpectationsWereMet())
 }

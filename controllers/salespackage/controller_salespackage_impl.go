@@ -1,17 +1,16 @@
 package salespackage
 
 import (
-	"io"
 	"net/http"
-	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/julienschmidt/httprouter"
 	"github.com/malikabdulaziz/tmn-backend/exceptions"
 	"github.com/malikabdulaziz/tmn-backend/helpers"
+	"github.com/malikabdulaziz/tmn-backend/middlewares"
 	servicesSalesPackage "github.com/malikabdulaziz/tmn-backend/services/salespackage"
+	"github.com/malikabdulaziz/tmn-backend/spreadsheets"
 	"github.com/malikabdulaziz/tmn-backend/web"
 	webSalesPackage "github.com/malikabdulaziz/tmn-backend/web/salespackage"
 )
@@ -24,10 +23,26 @@ func NewControllerSalesPackageImpl(service servicesSalesPackage.ServiceSalesPack
 	return &ControllerSalesPackageImpl{service: service}
 }
 
+// actorOf reads the caller's identity and role, both put on the context by
+// RequireAuth. No package changes without recording who changed it.
+func actorOf(r *http.Request) servicesSalesPackage.Actor {
+	rawId, ok := r.Context().Value(middlewares.ContextKeyUserId).(string)
+	if !ok {
+		panic(exceptions.NewUnAuthorized("authorization required"))
+	}
+
+	id, err := strconv.Atoi(rawId)
+	helpers.PanicIfError(err)
+
+	role, _ := r.Context().Value(middlewares.ContextKeyUserRole).(string)
+
+	return servicesSalesPackage.Actor{UserId: id, Role: role}
+}
+
 // Create handles POST /sales-packages
 func (c *ControllerSalesPackageImpl) Create(w http.ResponseWriter, r *http.Request, p httprouter.Params) {
 	request := r.Context().Value(helpers.ContextKey("createSalesPackageRequest")).(webSalesPackage.CreateSalesPackageRequest)
-	resp := c.service.Create(r.Context(), request)
+	resp := c.service.Create(r.Context(), request, actorOf(r))
 	helpers.ReturnReponseJSON(w, web.WebResponse{Status: "OK", Code: http.StatusCreated, Data: resp})
 }
 
@@ -55,7 +70,7 @@ func (c *ControllerSalesPackageImpl) FindById(w http.ResponseWriter, r *http.Req
 func (c *ControllerSalesPackageImpl) Update(w http.ResponseWriter, r *http.Request, p httprouter.Params) {
 	id := r.Context().Value(helpers.ContextKey("salesPackageId")).(int)
 	request := r.Context().Value(helpers.ContextKey("updateSalesPackageRequest")).(webSalesPackage.UpdateSalesPackageRequest)
-	resp := c.service.Update(r.Context(), request, id)
+	resp := c.service.Update(r.Context(), request, id, actorOf(r))
 	helpers.ReturnReponseJSON(w, web.WebResponse{Status: "OK", Code: http.StatusOK, Data: resp})
 }
 
@@ -65,32 +80,15 @@ func (c *ControllerSalesPackageImpl) Delete(w http.ResponseWriter, r *http.Reque
 	if err != nil {
 		panic(exceptions.NewBadRequest("invalid sales package id"))
 	}
-	c.service.Delete(r.Context(), id)
+	c.service.Delete(r.Context(), id, actorOf(r))
 	helpers.ReturnReponseJSON(w, web.WebResponse{Status: "OK", Code: http.StatusOK, Data: "Sales package deleted successfully"})
 }
 
 // Import handles POST /sales-packages-import
 func (c *ControllerSalesPackageImpl) Import(w http.ResponseWriter, r *http.Request, p httprouter.Params) {
-	err := r.ParseMultipartForm(32 << 20) // 32MB max
-	if err != nil {
-		panic(exceptions.NewBadRequestError("Failed to parse upload. Max file size is 32MB."))
-	}
+	fileBytes, ext, fileName := spreadsheets.ReadNamedUpload(r)
 
-	file, header, err := r.FormFile("file")
-	if err != nil {
-		panic(exceptions.NewBadRequestError("File is required. Use form field 'file'."))
-	}
-	defer file.Close()
-
-	fileBytes, err := io.ReadAll(file)
-	helpers.PanicIfError(err)
-
-	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(header.Filename), "."))
-	if ext != "xlsx" && ext != "csv" {
-		panic(exceptions.NewBadRequestError("Unsupported file type. Use .xlsx or .csv files."))
-	}
-
-	responses := c.service.Import(r.Context(), fileBytes, ext)
+	responses := c.service.Import(r.Context(), fileBytes, ext, fileName, actorOf(r))
 
 	helpers.ReturnReponseJSON(w, web.WebResponse{
 		Status: "OK",
@@ -113,4 +111,18 @@ func (c *ControllerSalesPackageImpl) Export(w http.ResponseWriter, r *http.Reque
 	w.Header().Set("Content-Length", strconv.Itoa(len(excelBytes)))
 	w.WriteHeader(http.StatusOK)
 	w.Write(excelBytes)
+}
+
+// FindChanges handles GET /sales-packages/:id/changes: who changed the package, when,
+// and from what to what, one entry per save, newest first.
+func (c *ControllerSalesPackageImpl) FindChanges(w http.ResponseWriter, r *http.Request, p httprouter.Params) {
+	id, err := strconv.Atoi(p.ByName("id"))
+	if err != nil {
+		panic(exceptions.NewBadRequest("invalid sales package id"))
+	}
+
+	take, skip := web.ChangePagination(r)
+	list, total := c.service.FindChanges(r.Context(), id, take, skip)
+	pagination := web.Pagination{Take: take, Skip: skip, Total: total}
+	helpers.ReturnReponseJSON(w, web.WebResponse{Status: "OK", Code: http.StatusOK, Data: list, Extras: pagination})
 }

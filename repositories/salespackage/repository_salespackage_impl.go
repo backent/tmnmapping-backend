@@ -270,7 +270,8 @@ func (r *RepositorySalesPackageImpl) FindAllFlat(ctx context.Context, tx *sql.Tx
 	return packages, nil
 }
 
-// FindByNames returns sales packages whose name matches any in the given list
+// FindByNames returns sales packages whose name matches any in the given list, each
+// with its buildings
 func (r *RepositorySalesPackageImpl) FindByNames(ctx context.Context, tx *sql.Tx, names []string) ([]models.SalesPackage, error) {
 	if len(names) == 0 {
 		return nil, nil
@@ -296,7 +297,28 @@ func (r *RepositorySalesPackageImpl) FindByNames(ctx context.Context, tx *sql.Tx
 		}
 		packages = append(packages, models.NullAbleSalesPackageToSalesPackage(n))
 	}
-	return packages, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// Closed before the next query: one transaction runs one statement at a time.
+	rows.Close()
+
+	// The import compares a package's current buildings with the file's, to skip
+	// (and not log) a package whose list did not change, so the refs come too.
+	ids := make([]int, len(packages))
+	for i, p := range packages {
+		ids[i] = p.Id
+	}
+	refs, err := r.findBuildingRefsBySalesPackageIds(ctx, tx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range packages {
+		if list, ok := refs[packages[i].Id]; ok {
+			packages[i].Buildings = list
+		}
+	}
+	return packages, nil
 }
 
 // findBuildingRefsBySalesPackageId returns enriched building ref rows for a package

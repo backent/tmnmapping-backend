@@ -13,6 +13,7 @@ import (
 	"github.com/malikabdulaziz/tmn-backend/helpers"
 	"github.com/malikabdulaziz/tmn-backend/models"
 	repositoriesBuilding "github.com/malikabdulaziz/tmn-backend/repositories/building"
+	repositoriesChangeHistory "github.com/malikabdulaziz/tmn-backend/repositories/changehistory"
 	repositoriesSalesPackage "github.com/malikabdulaziz/tmn-backend/repositories/salespackage"
 	webSalesPackage "github.com/malikabdulaziz/tmn-backend/web/salespackage"
 	"github.com/xuri/excelize/v2"
@@ -22,17 +23,20 @@ type ServiceSalesPackageImpl struct {
 	DB                              *sql.DB
 	RepositorySalesPackageInterface repositoriesSalesPackage.RepositorySalesPackageInterface
 	RepositoryBuildingInterface     repositoriesBuilding.RepositoryBuildingInterface
+	RepositoryChangeHistory         repositoriesChangeHistory.RepositoryChangeHistoryInterface
 }
 
 func NewServiceSalesPackageImpl(
 	db *sql.DB,
 	repoSalesPackage repositoriesSalesPackage.RepositorySalesPackageInterface,
 	repoBuilding repositoriesBuilding.RepositoryBuildingInterface,
+	repoChangeHistory repositoriesChangeHistory.RepositoryChangeHistoryInterface,
 ) ServiceSalesPackageInterface {
 	return &ServiceSalesPackageImpl{
 		DB:                              db,
 		RepositorySalesPackageInterface: repoSalesPackage,
 		RepositoryBuildingInterface:     repoBuilding,
+		RepositoryChangeHistory:         repoChangeHistory,
 	}
 }
 
@@ -48,7 +52,7 @@ func (s *ServiceSalesPackageImpl) validateBuildingIdsErr(ctx context.Context, tx
 }
 
 // Create creates a new sales package with building links
-func (s *ServiceSalesPackageImpl) Create(ctx context.Context, request webSalesPackage.CreateSalesPackageRequest) webSalesPackage.SalesPackageResponse {
+func (s *ServiceSalesPackageImpl) Create(ctx context.Context, request webSalesPackage.CreateSalesPackageRequest, actor Actor) webSalesPackage.SalesPackageResponse {
 	tx, err := s.DB.Begin()
 	helpers.PanicIfError(err)
 	defer helpers.CommitOrRollback(tx)
@@ -68,6 +72,7 @@ func (s *ServiceSalesPackageImpl) Create(ctx context.Context, request webSalesPa
 	}
 	created, err := s.RepositorySalesPackageInterface.Create(ctx, tx, pkg, request.BuildingIds)
 	helpers.PanicIfError(err)
+	s.recordPackageChanges(ctx, tx, creationChanges(created, newStamp(actor, models.ChangeSourceForm, "")))
 	return s.modelToResponse(created)
 }
 
@@ -103,8 +108,10 @@ func (s *ServiceSalesPackageImpl) FindById(ctx context.Context, id int) webSales
 	return s.modelToResponse(pkg)
 }
 
-// Update updates a sales package and replaces building links
-func (s *ServiceSalesPackageImpl) Update(ctx context.Context, request webSalesPackage.UpdateSalesPackageRequest, id int) webSalesPackage.SalesPackageResponse {
+// Update updates a sales package and replaces building links, recording every field
+// that changed under one change id. A save that changes nothing writes nothing --
+// neither the package nor its history.
+func (s *ServiceSalesPackageImpl) Update(ctx context.Context, request webSalesPackage.UpdateSalesPackageRequest, id int, actor Actor) webSalesPackage.SalesPackageResponse {
 	tx, err := s.DB.Begin()
 	helpers.PanicIfError(err)
 	defer helpers.CommitOrRollback(tx)
@@ -117,31 +124,44 @@ func (s *ServiceSalesPackageImpl) Update(ctx context.Context, request webSalesPa
 
 	s.validateBuildingIdsErr(ctx, tx, request.BuildingIds)
 
-	existing.PackageCode = request.PackageCode
-	existing.Name = request.Name
-	existing.Description = request.Description
-	existing.Status = request.Status
-	existing.ScreenCount = request.ScreenCount
-	existing.Traffic = request.Traffic
-	existing.Impressions = request.Impressions
-	existing.PriceIdrPerWeek = request.PriceIdrPerWeek
+	proposed := existing
+	proposed.PackageCode = request.PackageCode
+	proposed.Name = request.Name
+	proposed.Description = request.Description
+	proposed.Status = request.Status
+	proposed.ScreenCount = request.ScreenCount
+	proposed.Traffic = request.Traffic
+	proposed.Impressions = request.Impressions
+	proposed.PriceIdrPerWeek = request.PriceIdrPerWeek
 
-	updated, err := s.RepositorySalesPackageInterface.Update(ctx, tx, existing, request.BuildingIds)
+	stamp := newStamp(actor, models.ChangeSourceForm, "")
+	if len(diffPackages(existing, proposed, stamp)) == 0 && sameBuildings(existing.Buildings, request.BuildingIds) {
+		return s.modelToResponse(existing)
+	}
+
+	updated, err := s.RepositorySalesPackageInterface.Update(ctx, tx, proposed, request.BuildingIds)
 	helpers.PanicIfError(err)
+	// Diffed against what was written, so the building lines name what is now linked.
+	s.recordPackageChanges(ctx, tx, diffPackages(existing, updated, stamp))
 	return s.modelToResponse(updated)
 }
 
-// Delete deletes a sales package
-func (s *ServiceSalesPackageImpl) Delete(ctx context.Context, id int) {
+// Delete deletes a sales package. The deletion is recorded first, while the package
+// row still exists for the history row to point at; deleting it then nulls that
+// pointer, and the code and name keep the record readable.
+func (s *ServiceSalesPackageImpl) Delete(ctx context.Context, id int, actor Actor) {
 	tx, err := s.DB.Begin()
 	helpers.PanicIfError(err)
 	defer helpers.CommitOrRollback(tx)
 
-	_, err = s.RepositorySalesPackageInterface.FindById(ctx, tx, id)
+	existing, err := s.RepositorySalesPackageInterface.FindById(ctx, tx, id)
 	if err == sql.ErrNoRows {
 		panic(exceptions.NewNotFoundError("sales package not found"))
 	}
 	helpers.PanicIfError(err)
+	s.recordPackageChanges(ctx, tx, []models.SalesPackageChange{
+		deletionChange(existing, newStamp(actor, models.ChangeSourceForm, "")),
+	})
 	err = s.RepositorySalesPackageInterface.Delete(ctx, tx, id)
 	helpers.PanicIfError(err)
 }
@@ -233,7 +253,11 @@ func (l buildingLookup) resolve(irisCode, buildingName string) (int, string) {
 // figures; only its building list is replaced by the file's. A new name creates a
 // package with a generated code. The import is all-or-nothing: any unmatched or
 // duplicate row fails the whole file, with every problem listed.
-func (s *ServiceSalesPackageImpl) Import(ctx context.Context, fileBytes []byte, fileType string) []webSalesPackage.SalesPackageResponse {
+//
+// A package whose building list already matches the file is neither rewritten nor
+// logged. The upload is recorded as one import batch naming the file, and each
+// package it changes is one save in that package's history (2026-11-26).
+func (s *ServiceSalesPackageImpl) Import(ctx context.Context, fileBytes []byte, fileType string, fileName string, actor Actor) []webSalesPackage.SalesPackageResponse {
 	tx, err := s.DB.Begin()
 	helpers.PanicIfError(err)
 	defer helpers.CommitOrRollback(tx)
@@ -282,6 +306,7 @@ func (s *ServiceSalesPackageImpl) Import(ctx context.Context, fileBytes []byte, 
 	duplicateIndex := map[string]*importDuplicate{} // key: name + "|" + buildingId
 	duplicateOrder := []string{}
 
+	dataRows := 0
 	for i, row := range rows[1:] {
 		excelRow := i + 2 // header is Excel row 1; data rows start at 2
 
@@ -289,6 +314,7 @@ func (s *ServiceSalesPackageImpl) Import(ctx context.Context, fileBytes []byte, 
 		if name == "" {
 			continue
 		}
+		dataRows++
 
 		if _, exists := groups[name]; !exists {
 			groups[name] = &importGroup{name: name, seenAt: map[int]int{}}
@@ -367,15 +393,36 @@ func (s *ServiceSalesPackageImpl) Import(ctx context.Context, fileBytes []byte, 
 		}
 	}
 
+	batch := models.ImportBatch{
+		Id:          helpers.NewUUID(),
+		Kind:        models.ImportBatchKindSalesPackages,
+		FileName:    fileName,
+		ActorUserId: actor.UserId,
+		ActorRole:   actor.Role,
+		RowCount:    dataRows,
+	}
+	history := []models.SalesPackageChange{}
+
 	responses := make([]webSalesPackage.SalesPackageResponse, 0, len(nameOrder))
 	for _, name := range nameOrder {
 		group := groups[name]
 
 		if matches := existingByName[name]; len(matches) == 1 {
+			current := matches[0]
+			if sameBuildings(current.Buildings, group.buildingIds) {
+				batch.UnchangedCount++
+				responses = append(responses, s.modelToResponse(current))
+
+				continue
+			}
+
 			// Only the building list comes from the file; the package keeps its id,
 			// code, price and figures, so quotations and rate cards still point at it.
-			updated, err := s.RepositorySalesPackageInterface.Update(ctx, tx, matches[0], group.buildingIds)
+			updated, err := s.RepositorySalesPackageInterface.Update(ctx, tx, current, group.buildingIds)
 			helpers.PanicIfError(err)
+			history = append(history, diffPackages(current, updated,
+				newStamp(actor, models.ChangeSourceImport, batch.Id))...)
+			batch.UpdatedCount++
 			responses = append(responses, s.modelToResponse(updated))
 
 			continue
@@ -390,8 +437,15 @@ func (s *ServiceSalesPackageImpl) Import(ctx context.Context, fileBytes []byte, 
 		}
 		created, err := s.RepositorySalesPackageInterface.Create(ctx, tx, pkg, group.buildingIds)
 		helpers.PanicIfError(err)
+		history = append(history, creationChanges(created,
+			newStamp(actor, models.ChangeSourceImport, batch.Id))...)
+		batch.CreatedCount++
 		responses = append(responses, s.modelToResponse(created))
 	}
+
+	// The batch goes before the rows that point at it.
+	helpers.PanicIfError(s.RepositoryChangeHistory.CreateImportBatch(ctx, tx, batch))
+	s.recordPackageChanges(ctx, tx, history)
 
 	return responses
 }

@@ -256,6 +256,11 @@ func NewRouter(
 			authMiddleware.RequireAuth(authMiddleware.RequirePermission(models.PermissionSalesPackagesManage)(
 				salesPackageMiddleware.ValidateUpdate(controllersSalesPackage.Update)))))
 
+	// Who changed a package, when, and how. Readable by anyone who can read packages.
+	router.GET("/sales-packages/:id/changes",
+		loggingMiddleware.Log(
+			authMiddleware.RequireAuth(authMiddleware.RequirePermission(models.PermissionSalesPackagesView)(controllersSalesPackage.FindChanges))))
+
 	router.DELETE("/sales-packages/:id",
 		loggingMiddleware.Log(
 			authMiddleware.RequireAuth(authMiddleware.RequirePermission(models.PermissionSalesPackagesManage)(controllersSalesPackage.Delete))))
@@ -771,6 +776,13 @@ func NewRouter(
 			authMiddleware.RequireAuth(
 				authMiddleware.RequirePermission(models.PermissionBuildingPricesManage)(
 					buildingPriceMiddleware.ValidateUpsert(controllersBuildingPrice.Upsert)))))
+
+	// Who changed a building's price, when, and from what. Readable by anyone who
+	// can read prices.
+	router.GET("/building-prices/:buildingId/changes",
+		loggingMiddleware.Log(
+			authMiddleware.RequireAuth(
+				authMiddleware.RequirePermission(models.PermissionBuildingPricesView)(controllersBuildingPrice.FindChanges))))
 
 	router.DELETE("/building-prices/:buildingId",
 		loggingMiddleware.Log(
