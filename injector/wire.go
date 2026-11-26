@@ -35,6 +35,7 @@ import (
 	repositoriesBuilding "github.com/malikabdulaziz/tmn-backend/repositories/building"
 	repositoriesBuildingImage "github.com/malikabdulaziz/tmn-backend/repositories/buildingimage"
 	repositoriesBuildingPrice "github.com/malikabdulaziz/tmn-backend/repositories/buildingprice"
+	repositoriesChangeHistory "github.com/malikabdulaziz/tmn-backend/repositories/changehistory"
 	repositoriesBuildingProject "github.com/malikabdulaziz/tmn-backend/repositories/buildingproject"
 	repositoriesBuildingRestriction "github.com/malikabdulaziz/tmn-backend/repositories/buildingrestriction"
 	repositoriesCategory "github.com/malikabdulaziz/tmn-backend/repositories/category"
@@ -139,6 +140,8 @@ var rateCardSet = wire.NewSet(
 // Building prices: one per building, no versions -- see migration 021.
 var buildingPriceSet = wire.NewSet(
 	repositoriesBuildingPrice.NewRepositoryBuildingPriceImpl,
+	// Change history of prices and sales packages -- see migration 035.
+	repositoriesChangeHistory.NewRepositoryChangeHistoryImpl,
 	servicesBuildingPrice.NewServiceBuildingPriceImpl,
 	controllersBuildingPrice.NewControllerBuildingPriceImpl,
 )

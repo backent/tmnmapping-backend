@@ -38,6 +38,7 @@ import (
 	"github.com/malikabdulaziz/tmn-backend/repositories/building"
 	"github.com/malikabdulaziz/tmn-backend/repositories/buildingimage"
 	"github.com/malikabdulaziz/tmn-backend/repositories/buildingprice"
+	"github.com/malikabdulaziz/tmn-backend/repositories/changehistory"
 	"github.com/malikabdulaziz/tmn-backend/repositories/buildingproject"
 	"github.com/malikabdulaziz/tmn-backend/repositories/buildingrestriction"
 	"github.com/malikabdulaziz/tmn-backend/repositories/category"
@@ -122,7 +123,8 @@ func InitializeRouter() *httprouter.Router {
 	controllerImageInterface := image.NewControllerImageImpl()
 	servicePOIInterface := poi2.NewServicePOIImpl(db, repositoryPOIInterface, repositoryCategoryInterface, repositorySubCategoryInterface, repositoryMotherBrandInterface, repositoryBranchInterface)
 	controllerPOIInterface := poi3.NewControllerPOIImpl(servicePOIInterface)
-	serviceSalesPackageInterface := salespackage2.NewServiceSalesPackageImpl(db, repositorySalesPackageInterface, repositoryBuildingInterface)
+	repositoryChangeHistoryInterface := changehistory.NewRepositoryChangeHistoryImpl()
+	serviceSalesPackageInterface := salespackage2.NewServiceSalesPackageImpl(db, repositorySalesPackageInterface, repositoryBuildingInterface, repositoryChangeHistoryInterface)
 	controllerSalesPackageInterface := salespackage3.NewControllerSalesPackageImpl(serviceSalesPackageInterface)
 	serviceBuildingRestrictionInterface := buildingrestriction2.NewServiceBuildingRestrictionImpl(db, repositoryBuildingRestrictionInterface, repositoryBuildingInterface)
 	controllerBuildingRestrictionInterface := buildingrestriction3.NewControllerBuildingRestrictionImpl(serviceBuildingRestrictionInterface)
@@ -153,7 +155,7 @@ func InitializeRouter() *httprouter.Router {
 	serviceQuotationInterface := quotation2.NewServiceQuotationImpl(db, repositoryQuotationInterface, repositoryBuildingPriceInterface, repositoryBuildingInterface, repositoryCustomerInterface, repositoryBrandInterface, repositoryUserInterface, repositorySalesAssignmentInterface, repositorySalesPackageInterface)
 	controllerQuotationInterface := quotation3.NewControllerQuotationImpl(serviceQuotationInterface)
 	buildingPriceMiddleware := middlewares.NewBuildingPriceMiddleware(validate)
-	serviceBuildingPriceInterface := buildingprice2.NewServiceBuildingPriceImpl(db, repositoryBuildingPriceInterface, repositoryBuildingInterface)
+	serviceBuildingPriceInterface := buildingprice2.NewServiceBuildingPriceImpl(db, repositoryBuildingPriceInterface, repositoryBuildingInterface, repositoryChangeHistoryInterface)
 	controllerBuildingPriceInterface := buildingprice3.NewControllerBuildingPriceImpl(serviceBuildingPriceInterface)
 	buildingProjectMiddleware := middlewares.NewBuildingProjectMiddleware(validate)
 	serviceBuildingProjectInterface := buildingproject2.NewServiceBuildingProjectImpl(db, repositoryBuildingProjectInterface)

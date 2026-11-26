@@ -16,6 +16,14 @@ const maxUploadBytes = 32 << 20
 // ReadUpload pulls the single "file" field off a multipart request and returns its
 // bytes plus lower-cased extension.
 func ReadUpload(r *http.Request) ([]byte, string) {
+	fileBytes, ext, _ := ReadNamedUpload(r)
+
+	return fileBytes, ext
+}
+
+// ReadNamedUpload is ReadUpload that also returns the uploaded file's name, so an
+// import's change history can say which file a change came from (2026-11-26).
+func ReadNamedUpload(r *http.Request) ([]byte, string, string) {
 	if err := r.ParseMultipartForm(maxUploadBytes); err != nil {
 		panic(exceptions.NewBadRequestError("Failed to parse upload. Max file size is 32MB."))
 	}
@@ -34,7 +42,7 @@ func ReadUpload(r *http.Request) ([]byte, string) {
 		panic(exceptions.NewBadRequestError("Unsupported file type. Use .xlsx or .csv files."))
 	}
 
-	return fileBytes, ext
+	return fileBytes, ext, filepath.Base(header.Filename)
 }
 
 // WriteXLSX sends a spreadsheet as a download.
