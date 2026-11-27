@@ -15,6 +15,12 @@ type CreateBrandRequest struct {
 	JobTitle     string `json:"job_title" validate:"required,max=255"`
 	ContactPhone string `json:"contact_phone" validate:"required,max=50"`
 	ContactEmail string `json:"contact_email" validate:"required,email,max=255"`
+
+	// PaymentTerms is this brand's Terms Of Payment, one term per line (2026-11-27,
+	// moved here from the customer). Empty means the template wording. At most 500
+	// characters: about three times the template wording, and still fits under Terms
+	// Of Payment on the printed document.
+	PaymentTerms string `json:"payment_terms" validate:"omitempty,max=500"`
 }
 
 type UpdateBrandRequest struct {
@@ -30,6 +36,12 @@ type UpdateBrandRequest struct {
 	JobTitle     string `json:"job_title" validate:"required,max=255"`
 	ContactPhone string `json:"contact_phone" validate:"required,max=50"`
 	ContactEmail string `json:"contact_email" validate:"required,email,max=255"`
+
+	// PaymentTerms is this brand's Terms Of Payment, one term per line (2026-11-27,
+	// moved here from the customer). Empty means the template wording. At most 500
+	// characters: about three times the template wording, and still fits under Terms
+	// Of Payment on the printed document.
+	PaymentTerms string `json:"payment_terms" validate:"omitempty,max=500"`
 }
 
 type BrandResponse struct {
@@ -45,6 +57,7 @@ type BrandResponse struct {
 	JobTitle     string `json:"job_title"`
 	ContactPhone string `json:"contact_phone"`
 	ContactEmail string `json:"contact_email"`
+	PaymentTerms string `json:"payment_terms"`
 	CreatedAt    string `json:"created_at"`
 	UpdatedAt    string `json:"updated_at"`
 }

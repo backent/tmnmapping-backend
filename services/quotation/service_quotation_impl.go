@@ -218,7 +218,7 @@ func (s *ServiceQuotationImpl) Create(ctx context.Context, request webQuotation.
 		ownerId = actor.UserId
 	}
 	s.assertCanCreateFor(ctx, tx, actor, ownerId)
-	customer := s.assertCustomerAndBrand(ctx, tx, request.CustomerId, request.BrandId, ownerId, actor)
+	brand := s.assertCustomerAndBrand(ctx, tx, request.CustomerId, request.BrandId, ownerId, actor)
 
 	now := helpers.BusinessNow()
 
@@ -242,9 +242,9 @@ func (s *ServiceQuotationImpl) Create(ctx context.Context, request webQuotation.
 		taxRate = DefaultTaxRate
 	}
 
-	// The seller's wording, which the wizard prefills from the customer; failing that
-	// the customer's own terms, then the template's (2026-11-27).
-	paymentTerms := initialPaymentTerms(request.PaymentTerms, customer)
+	// The seller's wording, which the wizard prefills from the brand; failing that the
+	// brand's own terms, then the template's (2026-11-27).
+	paymentTerms := initialPaymentTerms(request.PaymentTerms, brand)
 
 	created, err := s.RepositoryQuotationInterface.Create(ctx, tx, models.Quotation{
 		QuoteNumber:     number,

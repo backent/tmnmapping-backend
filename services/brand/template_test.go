@@ -72,7 +72,8 @@ func TestBrandToResponseLeavesNoDeclaredFieldBehind(t *testing.T) {
 		CustomerName: "PT Example", Name: "Kopi Kenangan", Category: "Coffee",
 		Status: "active", AttentionTo: "Budi", JobTitle: "Director",
 		ContactPhone: "+62 812", ContactEmail: "budi@example.com",
-		CreatedAt: "2026-01-01", UpdatedAt: "2026-01-02",
+		PaymentTerms: "30% Down Payment\n70% Final Payment",
+		CreatedAt:    "2026-01-01", UpdatedAt: "2026-01-02",
 	}
 
 	response := brandToResponse(full)

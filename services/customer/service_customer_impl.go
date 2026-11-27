@@ -40,12 +40,11 @@ func (s *ServiceCustomerImpl) Create(ctx context.Context, request webCustomer.Cr
 	industry := s.resolveIndustry(ctx, tx, request.IndustryId, request.Industry, 0)
 
 	created, err := s.RepositoryCustomerInterface.Create(ctx, tx, models.Customer{
-		Code:         request.Code,
-		Name:         request.Name,
-		IndustryId:   industry.Id,
-		Industry:     industry.Name,
-		PaymentTerms: helpers.NormalizePaymentTerms(request.PaymentTerms),
-		Status:       request.Status,
+		Code:       request.Code,
+		Name:       request.Name,
+		IndustryId: industry.Id,
+		Industry:   industry.Name,
+		Status:     request.Status,
 	})
 	helpers.PanicIfError(err)
 
@@ -105,7 +104,6 @@ func (s *ServiceCustomerImpl) Update(ctx context.Context, request webCustomer.Up
 	existing.Name = request.Name
 	existing.IndustryId = industry.Id
 	existing.Industry = industry.Name
-	existing.PaymentTerms = helpers.NormalizePaymentTerms(request.PaymentTerms)
 	existing.Status = request.Status
 
 	updated, err := s.RepositoryCustomerInterface.Update(ctx, tx, existing)
@@ -269,9 +267,6 @@ func (s *ServiceCustomerImpl) Import(ctx context.Context, fileBytes []byte, file
 		if found {
 			item.existing = true
 			item.id = existing.Id
-			// The template has no payment terms column, so an upload never changes
-			// them (2026-11-27): an update writes back what the customer has.
-			item.customer.PaymentTerms = existing.PaymentTerms
 		}
 
 		queue = append(queue, item)
@@ -347,8 +342,7 @@ func (s *ServiceCustomerImpl) assertCodeFree(ctx context.Context, tx *sql.Tx, co
 func customerToResponse(c models.Customer) webCustomer.CustomerResponse {
 	return webCustomer.CustomerResponse{
 		Id: c.Id, Code: c.Code, Name: c.Name, IndustryId: c.IndustryId, Industry: c.Industry,
-		PaymentTerms: c.PaymentTerms,
-		Status:       c.Status, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
+		Status: c.Status, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}
 }
 
