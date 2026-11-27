@@ -6,8 +6,14 @@ type CreateBrandRequest struct {
 	Code       string `json:"code" validate:"required,max=50"`
 	CustomerId int    `json:"customer_id" validate:"required,gt=0"`
 	Name       string `json:"name" validate:"required,max=255"`
-	Category   string `json:"category" validate:"omitempty,max=100"`
 	Status     string `json:"status" validate:"required,oneof=active inactive"`
+
+	// IndustryId is chosen from the industry list, the customers' one (2026-11-27,
+	// in place of the free-text category); 0 is none.
+	IndustryId int `json:"industry_id" validate:"omitempty,gt=0"`
+	// Industry is read only when IndustryId is 0: an industry's name. It must name an
+	// industry on the list.
+	Industry string `json:"industry" validate:"omitempty,max=100"`
 
 	// A quotation is addressed to a person, so a brand must name one. Required on
 	// create and update; the columns stay nullable for brands that predate this.
@@ -27,8 +33,14 @@ type UpdateBrandRequest struct {
 	Code       string `json:"code" validate:"required,max=50"`
 	CustomerId int    `json:"customer_id" validate:"required,gt=0"`
 	Name       string `json:"name" validate:"required,max=255"`
-	Category   string `json:"category" validate:"omitempty,max=100"`
 	Status     string `json:"status" validate:"required,oneof=active inactive"`
+
+	// IndustryId is chosen from the industry list, the customers' one (2026-11-27,
+	// in place of the free-text category); 0 is none.
+	IndustryId int `json:"industry_id" validate:"omitempty,gt=0"`
+	// Industry is read only when IndustryId is 0: an industry's name. It must name an
+	// industry on the list.
+	Industry string `json:"industry" validate:"omitempty,max=100"`
 
 	// A quotation is addressed to a person, so a brand must name one. Required on
 	// create and update; the columns stay nullable for brands that predate this.
@@ -51,7 +63,8 @@ type BrandResponse struct {
 	CustomerCode string `json:"customer_code"`
 	CustomerName string `json:"customer_name"`
 	Name         string `json:"name"`
-	Category     string `json:"category"`
+	IndustryId   int    `json:"industry_id"`
+	Industry     string `json:"industry"`
 	Status       string `json:"status"`
 	AttentionTo  string `json:"attention_to"`
 	JobTitle     string `json:"job_title"`

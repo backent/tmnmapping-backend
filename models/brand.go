@@ -11,8 +11,13 @@ type Brand struct {
 	CustomerName string `json:"customer_name"`
 	CustomerCode string `json:"customer_code"`
 	Name         string `json:"name"`
-	Category     string `json:"category"`
 	Status       string `json:"status"`
+
+	// IndustryId points at the industry list, the one customers pick from
+	// (2026-11-27, migration 040: replaced the free-text category); 0 is none.
+	// Industry is that industry's name, read with it.
+	IndustryId int    `json:"industry_id"`
+	Industry   string `json:"industry"`
 
 	// The person a quotation for this brand is addressed to. The quotation wizard
 	// prefills from here; the quotation then keeps its own copy, so editing these
@@ -38,7 +43,8 @@ type NullAbleBrand struct {
 	CustomerName sql.NullString
 	CustomerCode sql.NullString
 	Name         sql.NullString
-	Category     sql.NullString
+	IndustryId   sql.NullInt64
+	Industry     sql.NullString
 	Status       sql.NullString
 	AttentionTo  sql.NullString
 	JobTitle     sql.NullString
@@ -59,7 +65,8 @@ func NullAbleBrandToBrand(n NullAbleBrand) Brand {
 		CustomerName: n.CustomerName.String,
 		CustomerCode: n.CustomerCode.String,
 		Name:         n.Name.String,
-		Category:     n.Category.String,
+		IndustryId:   int(n.IndustryId.Int64),
+		Industry:     n.Industry.String,
 		Status:       n.Status.String,
 		AttentionTo:  n.AttentionTo.String,
 		JobTitle:     n.JobTitle.String,

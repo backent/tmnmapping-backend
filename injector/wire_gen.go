@@ -149,7 +149,7 @@ func InitializeRouter() *httprouter.Router {
 	repositoryIndustryInterface := industry.NewRepositoryIndustryImpl()
 	serviceCustomerInterface := customer2.NewServiceCustomerImpl(db, repositoryCustomerInterface, repositoryIndustryInterface)
 	controllerCustomerInterface := customer3.NewControllerCustomerImpl(serviceCustomerInterface)
-	serviceBrandInterface := brand2.NewServiceBrandImpl(db, repositoryBrandInterface, repositoryCustomerInterface)
+	serviceBrandInterface := brand2.NewServiceBrandImpl(db, repositoryBrandInterface, repositoryCustomerInterface, repositoryIndustryInterface)
 	controllerBrandInterface := brand3.NewControllerBrandImpl(serviceBrandInterface)
 	serviceSalesAssignmentInterface := salesassignment2.NewServiceSalesAssignmentImpl(db, repositorySalesAssignmentInterface, repositoryCustomerInterface, repositoryBrandInterface, repositoryUserInterface)
 	controllerSalesAssignmentInterface := salesassignment3.NewControllerSalesAssignmentImpl(serviceSalesAssignmentInterface)

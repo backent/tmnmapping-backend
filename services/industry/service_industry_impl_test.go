@@ -168,3 +168,35 @@ func TestFindAll_FiltersByStatusAndRefusesAnUnknownOne(t *testing.T) {
 		exceptions.NewBadRequestError("status must be active or inactive"),
 		func() { unchecked.FindAll(context.Background(), webIndustry.IndustryRequestFindAll{Status: "pending"}) })
 }
+
+// Brands pick from the same list (2026-11-27, migration 040), so an industry a brand
+// uses is just as much in use.
+func TestDelete_RefusesAnIndustryABrandUses(t *testing.T) {
+	svc, repo, assertMock := newService(t, false)
+
+	inUse := foodAndBeverage
+	inUse.BrandCount = 1
+	repo.On("FindById", mock.Anything, mock.Anything, 1).Return(inUse, nil).Once()
+
+	assert.PanicsWithValue(t,
+		exceptions.NewBadRequestError(
+			"1 brand uses this industry. Set it inactive instead, or move them to another industry first"),
+		func() { svc.Delete(context.Background(), 1) })
+	repo.AssertNotCalled(t, "Delete", mock.Anything, mock.Anything, mock.Anything)
+	assertMock()
+}
+
+func TestDelete_NamesBothCustomersAndBrandsUsingAnIndustry(t *testing.T) {
+	svc, repo, assertMock := newService(t, false)
+
+	inUse := foodAndBeverage
+	inUse.CustomerCount = 2
+	inUse.BrandCount = 3
+	repo.On("FindById", mock.Anything, mock.Anything, 1).Return(inUse, nil).Once()
+
+	assert.PanicsWithValue(t,
+		exceptions.NewBadRequestError(
+			"2 customers and 3 brands use this industry. Set it inactive instead, or move them to another industry first"),
+		func() { svc.Delete(context.Background(), 1) })
+	assertMock()
+}

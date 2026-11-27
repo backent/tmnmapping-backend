@@ -16,15 +16,20 @@ func NewRepositoryBrandImpl() RepositoryBrandInterface {
 }
 
 // Brands are always read with their customer joined: every screen that lists a brand
-// shows which advertiser it belongs to.
-var brandSelect = `SELECT b.id, b.code, b.customer_id, c.name, c.code, b.name, b.category,
+// shows which advertiser it belongs to. The industry's name comes with it (2026-11-27,
+// migration 040: brands.industry_id replaced the free-text category).
+var brandFrom = ` FROM ` + models.BrandTable + ` b JOIN ` + models.CustomerTable +
+	` c ON c.id = b.customer_id LEFT JOIN ` + models.IndustryTable + ` i ON i.id = b.industry_id`
+
+var brandSelect = `SELECT b.id, b.code, b.customer_id, c.name, c.code, b.name,
+	COALESCE(b.industry_id, 0), COALESCE(i.name, ''),
 	b.status, b.attention_to, b.job_title, b.contact_phone, b.contact_email,
-	COALESCE(b.payment_terms, ''), b.created_at, b.updated_at FROM ` + models.BrandTable + ` b JOIN ` +
-	models.CustomerTable + ` c ON c.id = b.customer_id`
+	COALESCE(b.payment_terms, ''), b.created_at, b.updated_at` + brandFrom
 
 var brandAllowedOrderBy = map[string]string{
-	"id": "b.id", "code": "b.code", "name": "b.name", "category": "b.category",
-	"status": "b.status", "created_at": "b.created_at", "updated_at": "b.updated_at",
+	"id": "b.id", "code": "b.code", "name": "b.name", "industry": "i.name",
+	"category": "i.name", // the old name for the column, still sent by older clients
+	"status":   "b.status", "created_at": "b.created_at", "updated_at": "b.updated_at",
 	"customer_name": "c.name",
 }
 
@@ -43,7 +48,7 @@ func brandSafeOrder(orderBy, orderDirection string) (string, string) {
 func scanBrand(rows *sql.Rows) (models.Brand, error) {
 	var n models.NullAbleBrand
 	err := rows.Scan(&n.Id, &n.Code, &n.CustomerId, &n.CustomerName, &n.CustomerCode,
-		&n.Name, &n.Category, &n.Status, &n.AttentionTo, &n.JobTitle,
+		&n.Name, &n.IndustryId, &n.Industry, &n.Status, &n.AttentionTo, &n.JobTitle,
 		&n.ContactPhone, &n.ContactEmail, &n.PaymentTerms, &n.CreatedAt, &n.UpdatedAt)
 	if err != nil {
 		return models.Brand{}, err
@@ -59,7 +64,7 @@ func brandFilter(search string, customerId int) (string, []interface{}) {
 
 	if search != "" {
 		args = append(args, "%"+search+"%")
-		clauses = append(clauses, "(b.code ILIKE $1 OR b.name ILIKE $1 OR b.category ILIKE $1 OR c.name ILIKE $1)")
+		clauses = append(clauses, "(b.code ILIKE $1 OR b.name ILIKE $1 OR i.name ILIKE $1 OR c.name ILIKE $1)")
 	}
 	if customerId > 0 {
 		args = append(args, customerId)
@@ -84,11 +89,11 @@ func brandFilter(search string, customerId int) (string, []interface{}) {
 
 func (r *RepositoryBrandImpl) Create(ctx context.Context, tx *sql.Tx, brand models.Brand) (models.Brand, error) {
 	SQL := "INSERT INTO " + models.BrandTable +
-		" (code, customer_id, name, category, status, attention_to, job_title," +
+		" (code, customer_id, name, industry_id, status, attention_to, job_title," +
 		" contact_phone, contact_email, payment_terms) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)" +
 		" RETURNING id, created_at, updated_at"
 	err := tx.QueryRowContext(ctx, SQL, brand.Code, brand.CustomerId, brand.Name,
-		brand.Category, brand.Status, brand.AttentionTo, brand.JobTitle,
+		nullIfZero(brand.IndustryId), brand.Status, brand.AttentionTo, brand.JobTitle,
 		brand.ContactPhone, brand.ContactEmail, nullIfEmpty(brand.PaymentTerms)).Scan(&brand.Id, &brand.CreatedAt, &brand.UpdatedAt)
 
 	return brand, err
@@ -124,8 +129,7 @@ func (r *RepositoryBrandImpl) CountAll(ctx context.Context, tx *sql.Tx, search s
 	where, args := brandFilter(search, customerId)
 
 	var total int
-	SQL := "SELECT COUNT(*) FROM " + models.BrandTable + " b JOIN " + models.CustomerTable +
-		" c ON c.id = b.customer_id" + where
+	SQL := "SELECT COUNT(*)" + brandFrom + where
 	err := tx.QueryRowContext(ctx, SQL, args...).Scan(&total)
 
 	return total, err
@@ -155,11 +159,11 @@ func (r *RepositoryBrandImpl) findOne(ctx context.Context, tx *sql.Tx, where str
 
 func (r *RepositoryBrandImpl) Update(ctx context.Context, tx *sql.Tx, brand models.Brand) (models.Brand, error) {
 	SQL := "UPDATE " + models.BrandTable +
-		" SET code = $1, customer_id = $2, name = $3, category = $4, status = $5," +
+		" SET code = $1, customer_id = $2, name = $3, industry_id = $4, status = $5," +
 		" attention_to = $6, job_title = $7, contact_phone = $8, contact_email = $9," +
 		" payment_terms = $10, updated_at = $11 WHERE id = $12 RETURNING updated_at"
 	err := tx.QueryRowContext(ctx, SQL, brand.Code, brand.CustomerId, brand.Name,
-		brand.Category, brand.Status, brand.AttentionTo, brand.JobTitle,
+		nullIfZero(brand.IndustryId), brand.Status, brand.AttentionTo, brand.JobTitle,
 		brand.ContactPhone, brand.ContactEmail, nullIfEmpty(brand.PaymentTerms), time.Now(), brand.Id).Scan(&brand.UpdatedAt)
 
 	return brand, err
@@ -178,4 +182,13 @@ func nullIfEmpty(value string) interface{} {
 	}
 
 	return value
+}
+
+// nullIfZero stores no industry as NULL.
+func nullIfZero(id int) interface{} {
+	if id == 0 {
+		return nil
+	}
+
+	return id
 }

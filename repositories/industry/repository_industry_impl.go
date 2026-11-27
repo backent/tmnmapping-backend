@@ -15,15 +15,16 @@ func NewRepositoryIndustryImpl() RepositoryIndustryInterface {
 	return &RepositoryIndustryImpl{}
 }
 
-// industrySelect carries how many customers use each industry, which the list shows
-// and the delete guard reads.
+// industrySelect carries how many customers and brands use each industry, which the
+// list shows and the delete guard reads.
 const industrySelect = `SELECT i.id, i.name, i.status,
 	(SELECT COUNT(*) FROM customers c WHERE c.industry_id = i.id),
+	(SELECT COUNT(*) FROM brands b WHERE b.industry_id = i.id),
 	i.created_at, i.updated_at FROM industries i`
 
 func scanIndustry(rows *sql.Rows) (models.Industry, error) {
 	var n models.NullAbleIndustry
-	if err := rows.Scan(&n.Id, &n.Name, &n.Status, &n.CustomerCount, &n.CreatedAt, &n.UpdatedAt); err != nil {
+	if err := rows.Scan(&n.Id, &n.Name, &n.Status, &n.CustomerCount, &n.BrandCount, &n.CreatedAt, &n.UpdatedAt); err != nil {
 		return models.Industry{}, err
 	}
 

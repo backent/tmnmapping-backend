@@ -96,23 +96,44 @@ func (s *ServiceIndustryImpl) Update(ctx context.Context, request webIndustry.In
 }
 
 // Delete removes an industry nobody uses. One in use is refused with how many
-// customers hold it: set it inactive instead, or move them first.
+// customers and brands hold it: set it inactive instead, or move them first.
 func (s *ServiceIndustryImpl) Delete(ctx context.Context, id int) {
 	tx, err := s.DB.Begin()
 	helpers.PanicIfError(err)
 	defer helpers.CommitOrRollback(tx)
 
 	existing := s.mustFind(ctx, tx, id)
-	if existing.CustomerCount > 0 {
-		noun := "customers use"
-		if existing.CustomerCount == 1 {
-			noun = "customer uses"
+	if users := usersOf(existing); users != "" {
+		verb := "use"
+		if existing.CustomerCount+existing.BrandCount == 1 {
+			verb = "uses"
 		}
-		panic(exceptions.NewBadRequestError(strconv.Itoa(existing.CustomerCount) + " " + noun +
+		panic(exceptions.NewBadRequestError(users + " " + verb +
 			" this industry. Set it inactive instead, or move them to another industry first"))
 	}
 
 	helpers.PanicIfError(s.RepositoryIndustryInterface.Delete(ctx, tx, id))
+}
+
+// usersOf says who holds an industry: "3 customers", "1 brand", "2 customers and
+// 1 brand". Empty when nobody does.
+func usersOf(i models.Industry) string {
+	count := func(n int, one, many string) string {
+		if n == 1 {
+			return "1 " + one
+		}
+		return strconv.Itoa(n) + " " + many
+	}
+
+	var parts []string
+	if i.CustomerCount > 0 {
+		parts = append(parts, count(i.CustomerCount, "customer", "customers"))
+	}
+	if i.BrandCount > 0 {
+		parts = append(parts, count(i.BrandCount, "brand", "brands"))
+	}
+
+	return strings.Join(parts, " and ")
 }
 
 func (s *ServiceIndustryImpl) mustFind(ctx context.Context, tx *sql.Tx, id int) models.Industry {
@@ -157,6 +178,7 @@ func statusOrActive(status string) string {
 func toResponse(i models.Industry) webIndustry.IndustryResponse {
 	return webIndustry.IndustryResponse{
 		Id: i.Id, Name: i.Name, Status: i.Status, CustomerCount: i.CustomerCount,
-		CreatedAt: i.CreatedAt, UpdatedAt: i.UpdatedAt,
+		BrandCount: i.BrandCount,
+		CreatedAt:  i.CreatedAt, UpdatedAt: i.UpdatedAt,
 	}
 }

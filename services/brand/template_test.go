@@ -69,7 +69,7 @@ func TestBrandToResponseCarriesTheContact(t *testing.T) {
 func TestBrandToResponseLeavesNoDeclaredFieldBehind(t *testing.T) {
 	full := models.Brand{
 		Id: 7, Code: "BRND-001", CustomerId: 3, CustomerCode: "CUST-001",
-		CustomerName: "PT Example", Name: "Kopi Kenangan", Category: "Coffee",
+		CustomerName: "PT Example", Name: "Kopi Kenangan", IndustryId: 2, Industry: "Food & Beverage",
 		Status: "active", AttentionTo: "Budi", JobTitle: "Director",
 		ContactPhone: "+62 812", ContactEmail: "budi@example.com",
 		PaymentTerms: "30% Down Payment\n70% Final Payment",
