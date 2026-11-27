@@ -21,6 +21,7 @@ import (
 	customer3 "github.com/malikabdulaziz/tmn-backend/controllers/customer"
 	dashboard3 "github.com/malikabdulaziz/tmn-backend/controllers/dashboard"
 	"github.com/malikabdulaziz/tmn-backend/controllers/image"
+	industry3 "github.com/malikabdulaziz/tmn-backend/controllers/industry"
 	motherbrand3 "github.com/malikabdulaziz/tmn-backend/controllers/motherbrand"
 	poi3 "github.com/malikabdulaziz/tmn-backend/controllers/poi"
 	quotation3 "github.com/malikabdulaziz/tmn-backend/controllers/quotation"
@@ -38,12 +39,13 @@ import (
 	"github.com/malikabdulaziz/tmn-backend/repositories/building"
 	"github.com/malikabdulaziz/tmn-backend/repositories/buildingimage"
 	"github.com/malikabdulaziz/tmn-backend/repositories/buildingprice"
-	"github.com/malikabdulaziz/tmn-backend/repositories/changehistory"
 	"github.com/malikabdulaziz/tmn-backend/repositories/buildingproject"
 	"github.com/malikabdulaziz/tmn-backend/repositories/buildingrestriction"
 	"github.com/malikabdulaziz/tmn-backend/repositories/category"
+	"github.com/malikabdulaziz/tmn-backend/repositories/changehistory"
 	"github.com/malikabdulaziz/tmn-backend/repositories/customer"
 	"github.com/malikabdulaziz/tmn-backend/repositories/dashboard"
+	"github.com/malikabdulaziz/tmn-backend/repositories/industry"
 	"github.com/malikabdulaziz/tmn-backend/repositories/motherbrand"
 	"github.com/malikabdulaziz/tmn-backend/repositories/poi"
 	"github.com/malikabdulaziz/tmn-backend/repositories/quotation"
@@ -63,6 +65,7 @@ import (
 	category2 "github.com/malikabdulaziz/tmn-backend/services/category"
 	customer2 "github.com/malikabdulaziz/tmn-backend/services/customer"
 	dashboard2 "github.com/malikabdulaziz/tmn-backend/services/dashboard"
+	industry2 "github.com/malikabdulaziz/tmn-backend/services/industry"
 	"github.com/malikabdulaziz/tmn-backend/services/loi"
 	motherbrand2 "github.com/malikabdulaziz/tmn-backend/services/motherbrand"
 	poi2 "github.com/malikabdulaziz/tmn-backend/services/poi"
@@ -143,7 +146,8 @@ func InitializeRouter() *httprouter.Router {
 	controllerBranchInterface := branch3.NewControllerBranchImpl(serviceBranchInterface)
 	serviceUserInterface := user2.NewServiceUserImpl(db, repositoryUserInterface, repositorySalesAssignmentInterface, repositoryQuotationInterface)
 	controllerUserInterface := user3.NewControllerUserImpl(serviceUserInterface)
-	serviceCustomerInterface := customer2.NewServiceCustomerImpl(db, repositoryCustomerInterface)
+	repositoryIndustryInterface := industry.NewRepositoryIndustryImpl()
+	serviceCustomerInterface := customer2.NewServiceCustomerImpl(db, repositoryCustomerInterface, repositoryIndustryInterface)
 	controllerCustomerInterface := customer3.NewControllerCustomerImpl(serviceCustomerInterface)
 	serviceBrandInterface := brand2.NewServiceBrandImpl(db, repositoryBrandInterface, repositoryCustomerInterface)
 	controllerBrandInterface := brand3.NewControllerBrandImpl(serviceBrandInterface)
@@ -163,7 +167,10 @@ func InitializeRouter() *httprouter.Router {
 	repositoryBuildingImageInterface := buildingimage.NewRepositoryBuildingImageImpl()
 	serviceBuildingImageInterface := provideBuildingImageService(db, repositoryBuildingImageInterface, repositoryBuildingInterface)
 	controllerBuildingImageInterface := buildingimage2.NewControllerBuildingImageImpl(serviceBuildingImageInterface)
-	router := libs.NewRouter(authMiddleware, buildingMiddleware, poiMiddleware, salesPackageMiddleware, buildingRestrictionMiddleware, savedPolygonMiddleware, loggingMiddleware, categoryMiddleware, subCategoryMiddleware, motherBrandMiddleware, branchMiddleware, userMiddleware, customerMiddleware, brandMiddleware, salesAssignmentMiddleware, rateCardMiddleware, quotationMiddleware, controllerAuthInterface, controllerBuildingInterface, controllerImageInterface, controllerPOIInterface, controllerSalesPackageInterface, controllerBuildingRestrictionInterface, controllerSavedPolygonInterface, controllerDashboardInterface, controllerCategoryInterface, controllerSubCategoryInterface, controllerMotherBrandInterface, controllerBranchInterface, controllerUserInterface, controllerCustomerInterface, controllerBrandInterface, controllerSalesAssignmentInterface, controllerRateCardInterface, controllerQuotationInterface, buildingPriceMiddleware, controllerBuildingPriceInterface, buildingProjectMiddleware, controllerBuildingProjectInterface, controllerBuildingImageInterface)
+	industryMiddleware := middlewares.NewIndustryMiddleware(validate)
+	serviceIndustryInterface := industry2.NewServiceIndustryImpl(db, repositoryIndustryInterface)
+	controllerIndustryInterface := industry3.NewControllerIndustryImpl(serviceIndustryInterface)
+	router := libs.NewRouter(authMiddleware, buildingMiddleware, poiMiddleware, salesPackageMiddleware, buildingRestrictionMiddleware, savedPolygonMiddleware, loggingMiddleware, categoryMiddleware, subCategoryMiddleware, motherBrandMiddleware, branchMiddleware, userMiddleware, customerMiddleware, brandMiddleware, salesAssignmentMiddleware, rateCardMiddleware, quotationMiddleware, controllerAuthInterface, controllerBuildingInterface, controllerImageInterface, controllerPOIInterface, controllerSalesPackageInterface, controllerBuildingRestrictionInterface, controllerSavedPolygonInterface, controllerDashboardInterface, controllerCategoryInterface, controllerSubCategoryInterface, controllerMotherBrandInterface, controllerBranchInterface, controllerUserInterface, controllerCustomerInterface, controllerBrandInterface, controllerSalesAssignmentInterface, controllerRateCardInterface, controllerQuotationInterface, buildingPriceMiddleware, controllerBuildingPriceInterface, buildingProjectMiddleware, controllerBuildingProjectInterface, controllerBuildingImageInterface, industryMiddleware, controllerIndustryInterface)
 	return router
 }
 
@@ -212,14 +219,14 @@ var motherBrandSet = wire.NewSet(motherbrand.NewRepositoryMotherBrandImpl, mothe
 
 var branchSet = wire.NewSet(branch.NewRepositoryBranchImpl, branch2.NewServiceBranchImpl, branch3.NewControllerBranchImpl)
 
-var advertiserSet = wire.NewSet(customer.NewRepositoryCustomerImpl, brand.NewRepositoryBrandImpl, salesassignment.NewRepositorySalesAssignmentImpl, customer2.NewServiceCustomerImpl, brand2.NewServiceBrandImpl, salesassignment2.NewServiceSalesAssignmentImpl, customer3.NewControllerCustomerImpl, brand3.NewControllerBrandImpl, salesassignment3.NewControllerSalesAssignmentImpl)
+var advertiserSet = wire.NewSet(customer.NewRepositoryCustomerImpl, brand.NewRepositoryBrandImpl, salesassignment.NewRepositorySalesAssignmentImpl, customer2.NewServiceCustomerImpl, brand2.NewServiceBrandImpl, salesassignment2.NewServiceSalesAssignmentImpl, customer3.NewControllerCustomerImpl, brand3.NewControllerBrandImpl, salesassignment3.NewControllerSalesAssignmentImpl, industry.NewRepositoryIndustryImpl, industry2.NewServiceIndustryImpl, industry3.NewControllerIndustryImpl)
 
 var quotationSet = wire.NewSet(quotation.NewRepositoryQuotationImpl, quotation2.NewServiceQuotationImpl, quotation3.NewControllerQuotationImpl)
 
 var rateCardSet = wire.NewSet(ratecard.NewRepositoryRateCardImpl, ratecard2.NewServiceRateCardImpl, ratecard3.NewControllerRateCardImpl)
 
 // Building prices: one per building, no versions -- see migration 021.
-var buildingPriceSet = wire.NewSet(buildingprice.NewRepositoryBuildingPriceImpl, buildingprice2.NewServiceBuildingPriceImpl, buildingprice3.NewControllerBuildingPriceImpl)
+var buildingPriceSet = wire.NewSet(buildingprice.NewRepositoryBuildingPriceImpl, changehistory.NewRepositoryChangeHistoryImpl, buildingprice2.NewServiceBuildingPriceImpl, buildingprice3.NewControllerBuildingPriceImpl)
 
 // Building photos this application hosts, with ERP's used as the fallback --
 // see migration 027. The service is assembled by a provider rather than listed
@@ -241,4 +248,4 @@ var savedpolygonSet = wire.NewSet(savedpolygon.NewRepositorySavedPolygonImpl, sa
 
 var dashboardSet = wire.NewSet(dashboard.NewRepositoryDashboardImpl, dashboard2.NewServiceDashboardImpl, dashboard3.NewControllerDashboardImpl)
 
-var middlewareSet = wire.NewSet(middlewares.NewAuthMiddleware, middlewares.NewBuildingMiddleware, middlewares.NewPOIMiddleware, middlewares.NewSalesPackageMiddleware, middlewares.NewBuildingRestrictionMiddleware, middlewares.NewSavedPolygonMiddleware, middlewares.NewLoggingMiddleware, middlewares.NewCategoryMiddleware, middlewares.NewSubCategoryMiddleware, middlewares.NewMotherBrandMiddleware, middlewares.NewBranchMiddleware, middlewares.NewUserMiddleware, middlewares.NewCustomerMiddleware, middlewares.NewBrandMiddleware, middlewares.NewSalesAssignmentMiddleware, middlewares.NewRateCardMiddleware, middlewares.NewQuotationMiddleware, middlewares.NewBuildingPriceMiddleware, middlewares.NewBuildingProjectMiddleware)
+var middlewareSet = wire.NewSet(middlewares.NewAuthMiddleware, middlewares.NewBuildingMiddleware, middlewares.NewPOIMiddleware, middlewares.NewSalesPackageMiddleware, middlewares.NewBuildingRestrictionMiddleware, middlewares.NewSavedPolygonMiddleware, middlewares.NewLoggingMiddleware, middlewares.NewCategoryMiddleware, middlewares.NewSubCategoryMiddleware, middlewares.NewMotherBrandMiddleware, middlewares.NewBranchMiddleware, middlewares.NewUserMiddleware, middlewares.NewCustomerMiddleware, middlewares.NewIndustryMiddleware, middlewares.NewBrandMiddleware, middlewares.NewSalesAssignmentMiddleware, middlewares.NewRateCardMiddleware, middlewares.NewQuotationMiddleware, middlewares.NewBuildingPriceMiddleware, middlewares.NewBuildingProjectMiddleware)

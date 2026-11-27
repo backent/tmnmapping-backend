@@ -16,6 +16,7 @@ import (
 	controllersBuildingRestriction "github.com/malikabdulaziz/tmn-backend/controllers/buildingrestriction"
 	controllersCategory "github.com/malikabdulaziz/tmn-backend/controllers/category"
 	controllersCustomer "github.com/malikabdulaziz/tmn-backend/controllers/customer"
+	controllersIndustry "github.com/malikabdulaziz/tmn-backend/controllers/industry"
 	controllersDashboard "github.com/malikabdulaziz/tmn-backend/controllers/dashboard"
 	controllersImage "github.com/malikabdulaziz/tmn-backend/controllers/image"
 	controllersMotherBrand "github.com/malikabdulaziz/tmn-backend/controllers/motherbrand"
@@ -40,6 +41,7 @@ import (
 	repositoriesBuildingRestriction "github.com/malikabdulaziz/tmn-backend/repositories/buildingrestriction"
 	repositoriesCategory "github.com/malikabdulaziz/tmn-backend/repositories/category"
 	repositoriesCustomer "github.com/malikabdulaziz/tmn-backend/repositories/customer"
+	repositoriesIndustry "github.com/malikabdulaziz/tmn-backend/repositories/industry"
 	repositoriesDashboard "github.com/malikabdulaziz/tmn-backend/repositories/dashboard"
 	repositoriesMotherBrand "github.com/malikabdulaziz/tmn-backend/repositories/motherbrand"
 	repositoriesPOI "github.com/malikabdulaziz/tmn-backend/repositories/poi"
@@ -59,6 +61,7 @@ import (
 	servicesBuildingRestriction "github.com/malikabdulaziz/tmn-backend/services/buildingrestriction"
 	servicesCategory "github.com/malikabdulaziz/tmn-backend/services/category"
 	servicesCustomer "github.com/malikabdulaziz/tmn-backend/services/customer"
+	servicesIndustry "github.com/malikabdulaziz/tmn-backend/services/industry"
 	servicesDashboard "github.com/malikabdulaziz/tmn-backend/services/dashboard"
 	servicesLOI "github.com/malikabdulaziz/tmn-backend/services/loi"
 	servicesMotherBrand "github.com/malikabdulaziz/tmn-backend/services/motherbrand"
@@ -123,6 +126,9 @@ var advertiserSet = wire.NewSet(
 	controllersCustomer.NewControllerCustomerImpl,
 	controllersBrandAdv.NewControllerBrandImpl,
 	controllersSalesAssignment.NewControllerSalesAssignmentImpl,
+	repositoriesIndustry.NewRepositoryIndustryImpl,
+	servicesIndustry.NewServiceIndustryImpl,
+	controllersIndustry.NewControllerIndustryImpl,
 )
 
 var quotationSet = wire.NewSet(
@@ -211,6 +217,7 @@ var middlewareSet = wire.NewSet(
 	middlewares.NewBranchMiddleware,
 	middlewares.NewUserMiddleware,
 	middlewares.NewCustomerMiddleware,
+	middlewares.NewIndustryMiddleware,
 	middlewares.NewBrandMiddleware,
 	middlewares.NewSalesAssignmentMiddleware,
 	middlewares.NewRateCardMiddleware,

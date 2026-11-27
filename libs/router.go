@@ -14,6 +14,7 @@ import (
 	controllersBuildingRestriction "github.com/malikabdulaziz/tmn-backend/controllers/buildingrestriction"
 	controllersCategory "github.com/malikabdulaziz/tmn-backend/controllers/category"
 	controllersCustomer "github.com/malikabdulaziz/tmn-backend/controllers/customer"
+	controllersIndustry "github.com/malikabdulaziz/tmn-backend/controllers/industry"
 	controllersDashboard "github.com/malikabdulaziz/tmn-backend/controllers/dashboard"
 	controllersImage "github.com/malikabdulaziz/tmn-backend/controllers/image"
 	controllersMotherBrand "github.com/malikabdulaziz/tmn-backend/controllers/motherbrand"
@@ -71,6 +72,8 @@ func NewRouter(
 	buildingProjectMiddleware *middlewares.BuildingProjectMiddleware,
 	controllersBuildingProject controllersBuildingProject.ControllerBuildingProjectInterface,
 	controllersBuildingImage controllersBuildingImage.ControllerBuildingImageInterface,
+	industryMiddleware *middlewares.IndustryMiddleware,
+	controllersIndustry controllersIndustry.ControllerIndustryInterface,
 ) *httprouter.Router {
 	router := httprouter.New()
 
@@ -566,6 +569,35 @@ func NewRouter(
 		loggingMiddleware.Log(
 			authMiddleware.RequireAuth(
 				authMiddleware.RequirePermission(models.PermissionCustomersView)(controllersCustomer.Template))))
+
+	// Industry routes (2026-11-27). Everyone who reads customers reads the list a
+	// customer's industry is chosen from; admin and sales admin maintain it.
+	router.GET("/industries",
+		loggingMiddleware.Log(
+			authMiddleware.RequireAuth(
+				authMiddleware.RequirePermission(models.PermissionCustomersView)(controllersIndustry.FindAll))))
+
+	router.GET("/industries/:id",
+		loggingMiddleware.Log(
+			authMiddleware.RequireAuth(
+				authMiddleware.RequirePermission(models.PermissionCustomersView)(controllersIndustry.FindById))))
+
+	router.POST("/industries",
+		loggingMiddleware.Log(
+			authMiddleware.RequireAuth(
+				authMiddleware.RequirePermission(models.PermissionIndustriesManage)(
+					industryMiddleware.ValidateRequest(controllersIndustry.Create)))))
+
+	router.PUT("/industries/:id",
+		loggingMiddleware.Log(
+			authMiddleware.RequireAuth(
+				authMiddleware.RequirePermission(models.PermissionIndustriesManage)(
+					industryMiddleware.ValidateRequest(controllersIndustry.Update)))))
+
+	router.DELETE("/industries/:id",
+		loggingMiddleware.Log(
+			authMiddleware.RequireAuth(
+				authMiddleware.RequirePermission(models.PermissionIndustriesManage)(controllersIndustry.Delete))))
 
 	// Brand routes
 	router.GET("/brands",

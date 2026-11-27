@@ -15,6 +15,7 @@ import (
 	repositoriesSalesAssignment "github.com/malikabdulaziz/tmn-backend/repositories/salesassignment"
 	webBrand "github.com/malikabdulaziz/tmn-backend/web/brand"
 	webCustomer "github.com/malikabdulaziz/tmn-backend/web/customer"
+	webIndustry "github.com/malikabdulaziz/tmn-backend/web/industry"
 	webSalesAssignment "github.com/malikabdulaziz/tmn-backend/web/salesassignment"
 )
 
@@ -60,6 +61,27 @@ func (m *CustomerMiddleware) ValidateUpdate(next httprouter.Handle) httprouter.H
 
 		ctx := context.WithValue(r.Context(), helpers.ContextKey("updateCustomerRequest"), req)
 		ctx = context.WithValue(ctx, helpers.ContextKey("customerId"), id)
+		next(w, r.WithContext(ctx), p)
+	}
+}
+
+// IndustryMiddleware validates industry requests (2026-11-27). Create and update take
+// the same body; the service checks the name is free and the id exists.
+type IndustryMiddleware struct {
+	*validator.Validate
+}
+
+func NewIndustryMiddleware(validate *validator.Validate) *IndustryMiddleware {
+	return &IndustryMiddleware{Validate: validate}
+}
+
+func (m *IndustryMiddleware) ValidateRequest(next httprouter.Handle) httprouter.Handle {
+	return func(w http.ResponseWriter, r *http.Request, p httprouter.Params) {
+		var req webIndustry.IndustryRequest
+		helpers.DecodeRequest(r, &req)
+		helpers.PanicIfError(m.Validate.Struct(req))
+
+		ctx := context.WithValue(r.Context(), helpers.ContextKey("industryRequest"), req)
 		next(w, r.WithContext(ctx), p)
 	}
 }

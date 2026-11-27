@@ -40,6 +40,11 @@ const (
 	PermissionCustomersView   = "customers.view"
 	PermissionCustomersManage = "customers.manage"
 
+	// The industry list a customer is chosen against (2026-11-27). Reading it needs
+	// customers.view; maintaining it is administered, so nobody can add a misspelled
+	// industry while saving a customer.
+	PermissionIndustriesManage = "industries.manage"
+
 	PermissionBrandsView   = "brands.view"
 	PermissionBrandsManage = "brands.manage"
 
@@ -137,6 +142,10 @@ var Permissions = map[string][]string{
 
 	PermissionCustomersView:   StaffRoles,
 	PermissionCustomersManage: {RoleAdmin, RoleSalesAdmin, RoleSales},
+
+	// The list exists so an industry is spelled one way; letting every seller add to
+	// it would bring the misspellings back. Admin and sales admin maintain it.
+	PermissionIndustriesManage: {RoleAdmin, RoleSalesAdmin},
 
 	PermissionBrandsView:   StaffRoles,
 	PermissionBrandsManage: {RoleAdmin, RoleSalesAdmin, RoleSales},
