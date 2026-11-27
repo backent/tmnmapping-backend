@@ -337,7 +337,8 @@ func TestReturn_SendsItBackToTheOwner(t *testing.T) {
 func TestDashboardCounts_GroupsThePendingStatuses(t *testing.T) {
 	svc, d, assertMock := newQuotationService(t, true)
 
-	d.quotation.On("CountByStatusForOwner", mock.Anything, mock.Anything, 111).
+	d.quotation.On("CountByStatus", mock.Anything, mock.Anything,
+		repositoriesQuotation.ListScope{MineUserId: 111}).
 		Return(map[string]int{
 			service.StatusDraft:                  2,
 			service.StatusPendingManager:         3,
@@ -349,7 +350,7 @@ func TestDashboardCounts_GroupsThePendingStatuses(t *testing.T) {
 	d.quotation.On("CountAll", mock.Anything, mock.Anything,
 		repositoriesQuotation.ListScope{AwaitingApprovalByUserId: 111}).Return(0, nil)
 
-	counts := svc.DashboardCounts(context.Background(), salesActor(111))
+	counts := svc.DashboardCounts(context.Background(), salesActor(111), false)
 
 	assert.Equal(t, 2, counts.Draft)
 	assert.Equal(t, 5, counts.Pending, "the three pending statuses are one number to a seller")
@@ -364,12 +365,13 @@ func TestDashboardCounts_GroupsThePendingStatuses(t *testing.T) {
 func TestDashboardCounts_CountsTheApproverQueue(t *testing.T) {
 	svc, d, assertMock := newQuotationService(t, true)
 
-	d.quotation.On("CountByStatusForOwner", mock.Anything, mock.Anything, 222).
+	d.quotation.On("CountByStatus", mock.Anything, mock.Anything,
+		repositoriesQuotation.ListScope{MineUserId: 222}).
 		Return(map[string]int{}, nil)
 	d.quotation.On("CountAll", mock.Anything, mock.Anything,
 		repositoriesQuotation.ListScope{AwaitingApprovalByUserId: 222}).Return(3, nil)
 
-	counts := svc.DashboardCounts(context.Background(), service.Actor{UserId: 222, Role: models.RoleHeadOfSales})
+	counts := svc.DashboardCounts(context.Background(), service.Actor{UserId: 222, Role: models.RoleHeadOfSales}, false)
 
 	assert.Equal(t, 3, counts.AwaitingMe)
 	assert.Equal(t, 0, counts.All, "the queue is not part of the approver's own pipeline")

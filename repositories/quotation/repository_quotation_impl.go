@@ -116,8 +116,9 @@ func buildScope(scope ListScope, startAt int) (string, []interface{}) {
 		return "$" + strconv.Itoa(startAt+len(args)-1)
 	}
 
-	if scope.OwnedByUserId > 0 {
-		clauses = append(clauses, "q.sales_user_id = "+bind(scope.OwnedByUserId))
+	if scope.MineUserId > 0 {
+		p := bind(scope.MineUserId)
+		clauses = append(clauses, "(q.sales_user_id = "+p+" OR q.created_by_user_id = "+p+")")
 	}
 	if scope.AwaitingApprovalByUserId > 0 {
 		clauses = append(clauses, "q.required_approver_user_id = "+bind(scope.AwaitingApprovalByUserId))
@@ -262,8 +263,9 @@ func (r *RepositoryQuotationImpl) Delete(ctx context.Context, tx *sql.Tx, id int
 	return err
 }
 
-// ReplaceSelections rewrites both sides wholesale. Diffing would leave orphaned items
-// behind when a selection changes mode.
+// ReplaceSelections rewrites every line of both sides wholesale. Diffing would leave
+// orphaned items behind when a line changes mode. Each line is stored at the Position
+// it carries.
 func (r *RepositoryQuotationImpl) ReplaceSelections(ctx context.Context, tx *sql.Tx, quotationId int, selections []models.QuotationSelection) error {
 	if _, err := tx.ExecContext(ctx,
 		"DELETE FROM "+models.QuotationSelectionTable+" WHERE quotation_id = $1", quotationId); err != nil {
@@ -272,11 +274,11 @@ func (r *RepositoryQuotationImpl) ReplaceSelections(ctx context.Context, tx *sql
 
 	for _, selection := range selections {
 		var selectionId int
-		SQL := `INSERT INTO ` + models.QuotationSelectionTable + ` (quotation_id, kind, mode,
+		SQL := `INSERT INTO ` + models.QuotationSelectionTable + ` (quotation_id, kind, position, mode,
 			sales_package_id, sales_package_name, tvc_duration_seconds, weeks, spots, spots_base,
 			gross_price, traffic, impressions, screen_count)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`
-		err := tx.QueryRowContext(ctx, SQL, quotationId, selection.Kind, selection.Mode,
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`
+		err := tx.QueryRowContext(ctx, SQL, quotationId, selection.Kind, selection.Position, selection.Mode,
 			nullIfZero(selection.SalesPackageId), nullIfEmpty(selection.SalesPackageName),
 			selection.TvcDurationSeconds, selection.Weeks, selection.Spots, selection.SpotsBase,
 			selection.GrossPrice, selection.Traffic, selection.Impressions, selection.ScreenCount,
@@ -294,9 +296,9 @@ func (r *RepositoryQuotationImpl) ReplaceSelections(ctx context.Context, tx *sql
 }
 
 func (r *RepositoryQuotationImpl) FindSelections(ctx context.Context, tx *sql.Tx, quotationId int) ([]models.QuotationSelection, error) {
-	SQL := `SELECT id, quotation_id, kind, mode, COALESCE(sales_package_id,0), COALESCE(sales_package_name,''),
+	SQL := `SELECT id, quotation_id, kind, position, mode, COALESCE(sales_package_id,0), COALESCE(sales_package_name,''),
 		tvc_duration_seconds, weeks, spots, spots_base, gross_price, traffic, impressions, screen_count
-		FROM ` + models.QuotationSelectionTable + ` WHERE quotation_id = $1 ORDER BY kind DESC`
+		FROM ` + models.QuotationSelectionTable + ` WHERE quotation_id = $1 ORDER BY kind DESC, position, id`
 
 	rows, err := tx.QueryContext(ctx, SQL, quotationId)
 	if err != nil {
@@ -306,7 +308,7 @@ func (r *RepositoryQuotationImpl) FindSelections(ctx context.Context, tx *sql.Tx
 	var selections []models.QuotationSelection
 	for rows.Next() {
 		var s models.QuotationSelection
-		if err := rows.Scan(&s.Id, &s.QuotationId, &s.Kind, &s.Mode, &s.SalesPackageId,
+		if err := rows.Scan(&s.Id, &s.QuotationId, &s.Kind, &s.Position, &s.Mode, &s.SalesPackageId,
 			&s.SalesPackageName, &s.TvcDurationSeconds, &s.Weeks, &s.Spots, &s.SpotsBase,
 			&s.GrossPrice, &s.Traffic, &s.Impressions, &s.ScreenCount); err != nil {
 			rows.Close()
@@ -348,7 +350,7 @@ func (r *RepositoryQuotationImpl) FindCampaignLines(ctx context.Context, tx *sql
 		(SELECT COUNT(*) FROM ` + models.QuotationSelectionItemTable + ` i WHERE i.quotation_selection_id = s.id)
 		FROM ` + models.QuotationSelectionTable + ` s
 		WHERE s.quotation_id = ANY(string_to_array($1, ',')::bigint[])
-		ORDER BY s.quotation_id, s.kind DESC`
+		ORDER BY s.quotation_id, s.kind DESC, s.position, s.id`
 
 	rows, err := tx.QueryContext(ctx, SQL, strings.Join(ids, ","))
 	if err != nil {
@@ -495,10 +497,14 @@ func (r *RepositoryQuotationImpl) CountByUser(ctx context.Context, tx *sql.Tx, u
 	return total, err
 }
 
-func (r *RepositoryQuotationImpl) CountByStatusForOwner(ctx context.Context, tx *sql.Tx, ownerUserId int) (map[string]int, error) {
-	rows, err := tx.QueryContext(ctx,
-		"SELECT status, COUNT(*) FROM "+models.QuotationTable+" WHERE sales_user_id = $1 GROUP BY status",
-		ownerUserId)
+func (r *RepositoryQuotationImpl) CountByStatus(ctx context.Context, tx *sql.Tx, scope ListScope) (map[string]int, error) {
+	// The same joins as CountAll, so any scope the list accepts (search included)
+	// counts here too.
+	where, args := buildScope(scope, 1)
+	rows, err := tx.QueryContext(ctx, `SELECT q.status, COUNT(*) FROM `+models.QuotationTable+` q
+		JOIN `+models.CustomerTable+` c ON c.id = q.customer_id
+		JOIN `+models.BrandTable+` b ON b.id = q.brand_id`+where+` GROUP BY q.status`,
+		args...)
 	if err != nil {
 		return nil, err
 	}

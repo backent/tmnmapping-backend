@@ -1,8 +1,14 @@
 package quotation
 
-import "strings"
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+)
 
-// SelectionRequest is one side of a quotation as the client sends it.
+// SelectionRequest is one line of a quotation as the client sends it: one package, or
+// a group of buildings, with its own campaign values (2026-11-27). A side (Placement or
+// Bonus) is a list of them, SelectionLines.
 //
 // The client sends WHAT was selected, never what it costs. Prices are resolved
 // server-side from the current rate card, so a tampered or stale client cannot
@@ -21,6 +27,43 @@ type SelectionRequest struct {
 	// spots is 60 × 3 or 90 × 2, so the seller's choice is sent. Missing, the server
 	// infers it (90 where both fit).
 	SpotsBase int `json:"spots_base" validate:"omitempty,oneof=60 90"`
+}
+
+// MaxLinesPerSide caps how many lines one side may hold. It is far above any real
+// quotation; it exists so one request cannot ask the server to price thousands.
+const MaxLinesPerSide = 20
+
+// SelectionLines is one side of a quotation: its lines, in the order they print.
+//
+// It also reads the single object a client sent before 2026-11-27, so a browser still
+// running the old page during a deploy saves its draft instead of failing to decode.
+type SelectionLines []SelectionRequest
+
+func (l *SelectionLines) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		*l = nil
+
+		return nil
+	}
+
+	if trimmed[0] == '{' {
+		var one SelectionRequest
+		if err := json.Unmarshal(trimmed, &one); err != nil {
+			return err
+		}
+		*l = SelectionLines{one}
+
+		return nil
+	}
+
+	var many []SelectionRequest
+	if err := json.Unmarshal(trimmed, &many); err != nil {
+		return err
+	}
+	*l = many
+
+	return nil
 }
 
 type CreateQuotationRequest struct {
@@ -45,8 +88,10 @@ type CreateQuotationRequest struct {
 	// quotation gets the template wording and an existing one keeps what it has.
 	PaymentTerms string `json:"payment_terms" validate:"omitempty,max=2000"`
 
-	Placement *SelectionRequest `json:"placement"`
-	Bonus     *SelectionRequest `json:"bonus"`
+	// Placement and Bonus are each a list of lines. Placement is required on submit, not
+	// on save, so a draft may hold none.
+	Placement SelectionLines `json:"placement"`
+	Bonus     SelectionLines `json:"bonus"`
 }
 
 type UpdateQuotationRequest = CreateQuotationRequest
@@ -63,10 +108,10 @@ type PricingPreviewRequest struct {
 	Discount float64 `json:"discount" validate:"gte=0,lte=100"`
 	// SalesUserId is the owner a quotation admin is entering it for, which picks the
 	// approval track (2026-11-15). Ignored for anyone else: they price their own.
-	SalesUserId int               `json:"sales_user_id"`
-	TaxRate     float64           `json:"tax_rate" validate:"omitempty,gte=0,lte=1"`
-	Placement   *SelectionRequest `json:"placement"`
-	Bonus       *SelectionRequest `json:"bonus"`
+	SalesUserId int            `json:"sales_user_id"`
+	TaxRate     float64        `json:"tax_rate" validate:"omitempty,gte=0,lte=1"`
+	Placement   SelectionLines `json:"placement"`
+	Bonus       SelectionLines `json:"bonus"`
 }
 
 type SelectionItemResponse struct {
@@ -81,7 +126,9 @@ type SelectionItemResponse struct {
 }
 
 type SelectionResponse struct {
-	Kind               string `json:"kind"`
+	Kind string `json:"kind"`
+	// Position orders the lines within their side, from 0.
+	Position           int    `json:"position"`
 	Mode               string `json:"mode"`
 	SalesPackageId     int    `json:"sales_package_id"`
 	SalesPackageName   string `json:"sales_package_name"`
@@ -132,12 +179,13 @@ type ApprovalHint struct {
 }
 
 type PricingPreviewResponse struct {
-	Pricing  PricingResponse     `json:"pricing"`
-	Approval ApprovalHint        `json:"approval"`
+	Pricing  PricingResponse `json:"pricing"`
+	Approval ApprovalHint    `json:"approval"`
+	// Sections is one entry per line, Placement lines first, each side in order.
 	Sections []SelectionResponse `json:"sections"`
 }
 
-// CampaignLineResponse summarises one selection for a list row.
+// CampaignLineResponse summarises one line for a list row.
 type CampaignLineResponse struct {
 	Kind          string `json:"kind"`
 	Mode          string `json:"mode"`
@@ -159,10 +207,11 @@ type QuotationResponse struct {
 	Id          int    `json:"id"`
 	QuoteNumber string `json:"quote_number"`
 
-	SalesUserId   int    `json:"sales_user_id"`
-	SalesName     string `json:"sales_name"`
-	CreatedByName string `json:"created_by_name"`
-	IsProxyEntry  bool   `json:"is_proxy_entry"`
+	SalesUserId     int    `json:"sales_user_id"`
+	SalesName       string `json:"sales_name"`
+	CreatedByUserId int    `json:"created_by_user_id"`
+	CreatedByName   string `json:"created_by_name"`
+	IsProxyEntry    bool   `json:"is_proxy_entry"`
 
 	CustomerId   int    `json:"customer_id"`
 	CustomerName string `json:"customer_name"`
@@ -223,7 +272,8 @@ type DashboardCounts struct {
 	All      int `json:"all"`
 
 	// AwaitingMe counts the quotations waiting on this user's approval, whoever owns
-	// them. The other counts are for the user's own pipeline only.
+	// them. The other counts follow the list's scope: the user's own pipeline (owned
+	// or entered), or everything for a quotation admin asking with all=true.
 	AwaitingMe int `json:"awaiting_me"`
 }
 

@@ -27,5 +27,5 @@ type ServiceQuotationInterface interface {
 	Return(ctx context.Context, id int, comment string, actor Actor) webQuotation.QuotationResponse
 
 	PreviewPricing(ctx context.Context, request webQuotation.PricingPreviewRequest, actor Actor) webQuotation.PricingPreviewResponse
-	DashboardCounts(ctx context.Context, actor Actor) webQuotation.DashboardCounts
+	DashboardCounts(ctx context.Context, actor Actor, everyone bool) webQuotation.DashboardCounts
 }

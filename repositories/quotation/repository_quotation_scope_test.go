@@ -28,16 +28,16 @@ func referenced(where string) map[int]bool {
 func TestBuildScopeNumbersEveryArgumentContiguously(t *testing.T) {
 	cases := map[string]ListScope{
 		"unscoped":             {},
-		"owner":                {OwnedByUserId: 7},
+		"owner":                {MineUserId: 7},
 		"queue":                {AwaitingApprovalByUserId: 9},
 		"status":               {Status: "approved"},
 		"pending":              {Status: StatusFilterPending},
-		"owner+pending+search": {OwnedByUserId: 7, Status: StatusFilterPending, Search: "acme"},
+		"owner+pending+search": {MineUserId: 7, Status: StatusFilterPending, Search: "acme"},
 		"search":               {Search: "acme"},
-		"owner+status":         {OwnedByUserId: 7, Status: "draft"},
-		"owner+search":         {OwnedByUserId: 7, Search: "acme"},
+		"owner+status":         {MineUserId: 7, Status: "draft"},
+		"owner+search":         {MineUserId: 7, Search: "acme"},
 		"queue+status+search":  {AwaitingApprovalByUserId: 9, Status: "pending_ceo", Search: "acme"},
-		"everything":           {OwnedByUserId: 7, AwaitingApprovalByUserId: 9, Status: "draft", Search: "acme"},
+		"everything":           {MineUserId: 7, AwaitingApprovalByUserId: 9, Status: "draft", Search: "acme"},
 	}
 
 	for name, scope := range cases {
@@ -67,7 +67,7 @@ func TestBuildScopeNumbersEveryArgumentContiguously(t *testing.T) {
 // FindAll appends LIMIT and OFFSET after the scope, so its numbering has to
 // continue from where buildScope stopped.
 func TestBuildScopeLeavesRoomForLimitAndOffset(t *testing.T) {
-	where, args := buildScope(ListScope{OwnedByUserId: 7, Search: "acme"}, 1)
+	where, args := buildScope(ListScope{MineUserId: 7, Search: "acme"}, 1)
 
 	assert.Len(t, args, 2)
 	assert.Contains(t, where, "$1")
@@ -116,4 +116,14 @@ func TestBuildScopeExactStatusStillBinds(t *testing.T) {
 func TestQuotationSelectReadsValidUntilAsDate(t *testing.T) {
 	assert.Contains(t, quotationSelect, "to_char(q.valid_until, 'YYYY-MM-DD')")
 	assert.NotContains(t, quotationSelect, "campaign_year, q.valid_until")
+}
+
+// "Mine" is the user's own pipeline: what they own and what they entered for someone
+// else. It matched the owner only until 2026-11-26, so an admin or sales admin who
+// entered a quotation for a seller could not find it in their list afterwards.
+func TestBuildScopeMineMatchesOwnerOrEnteredByOneArgument(t *testing.T) {
+	where, args := buildScope(ListScope{MineUserId: 7}, 1)
+
+	assert.Equal(t, []interface{}{7}, args)
+	assert.Contains(t, where, "(q.sales_user_id = $1 OR q.created_by_user_id = $1)")
 }

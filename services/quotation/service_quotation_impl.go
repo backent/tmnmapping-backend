@@ -130,9 +130,11 @@ func (s *ServiceQuotationImpl) FindAll(ctx context.Context, request webQuotation
 
 // scopeFor is the visibility rule.
 //
-// Admin sees everything. Everyone else sees only what they own, unless they are
-// explicitly asking for their approval queue -- an approver must be able to read a
-// quotation they did not write in order to decide on it.
+// A quotation admin (admin, sales admin) sees everything. Everyone else sees only
+// their own pipeline -- what they own plus what they entered for someone else --
+// unless they are explicitly asking for their approval queue: an approver must be
+// able to read a quotation they did not write in order to decide on it. "mine"
+// narrows a quotation admin to their own pipeline the same way.
 func (s *ServiceQuotationImpl) scopeFor(request webQuotation.QuotationRequestFindAll, actor Actor) repositoriesQuotation.ListScope {
 	scope := repositoriesQuotation.ListScope{Status: request.Status, Search: request.GetSearch()}
 
@@ -140,11 +142,11 @@ func (s *ServiceQuotationImpl) scopeFor(request webQuotation.QuotationRequestFin
 	case request.AwaitingMe:
 		scope.AwaitingApprovalByUserId = actor.UserId
 	case request.Mine:
-		scope.OwnedByUserId = actor.UserId
+		scope.MineUserId = actor.UserId
 	case IsQuotationAdmin(actor.Role):
 		// unrestricted
 	default:
-		scope.OwnedByUserId = actor.UserId
+		scope.MineUserId = actor.UserId
 	}
 
 	return scope
@@ -166,12 +168,21 @@ func (s *ServiceQuotationImpl) FindById(ctx context.Context, id int, actor Actor
 	return toResponse(quotation, approvals)
 }
 
-func (s *ServiceQuotationImpl) DashboardCounts(ctx context.Context, actor Actor) webQuotation.DashboardCounts {
+// DashboardCounts counts the status tabs. By default it covers the caller's own
+// pipeline (owned or entered). everyone asks for the whole pipeline instead, which
+// only a quotation admin gets: anyone else asking is counted on their own pipeline,
+// exactly as the list would scope them.
+func (s *ServiceQuotationImpl) DashboardCounts(ctx context.Context, actor Actor, everyone bool) webQuotation.DashboardCounts {
 	tx, err := s.DB.Begin()
 	helpers.PanicIfError(err)
 	defer helpers.CommitOrRollback(tx)
 
-	byStatus, err := s.RepositoryQuotationInterface.CountByStatusForOwner(ctx, tx, actor.UserId)
+	scope := repositoriesQuotation.ListScope{MineUserId: actor.UserId}
+	if everyone && IsQuotationAdmin(actor.Role) {
+		scope = repositoriesQuotation.ListScope{}
+	}
+
+	byStatus, err := s.RepositoryQuotationInterface.CountByStatus(ctx, tx, scope)
 	helpers.PanicIfError(err)
 
 	counts := webQuotation.DashboardCounts{
@@ -327,24 +338,14 @@ func (s *ServiceQuotationImpl) Submit(ctx context.Context, id int, actor Actor) 
 		panic(exceptions.NewBadRequestError("a quotation needs a placement; bonus alone cannot be sold"))
 	}
 
-	// Re-price every selection at current prices, then recompute totals.
+	// Re-price every line at current prices, then add each side up. The gross was
+	// worked out when the line was priced, campaign multipliers included; dividing it
+	// back into a weekly rate here would lose precision and re-apply them.
 	priced := make([]models.QuotationSelection, len(quotation.Selections))
-	input := PricingInput{Discount: quotation.Discount, TaxRate: quotation.TaxRate}
-
 	for i, selection := range quotation.Selections {
-		repriced := s.repriceSelection(ctx, tx, selection)
-		priced[i] = repriced
-
-		// The gross was worked out when the selection was priced, campaign
-		// multipliers included. Dividing it back into a weekly rate here would lose
-		// precision and re-apply them.
-		pricing := SelectionPricing{Gross: repriced.GrossPrice}
-		if repriced.Kind == models.SelectionKindPlacement {
-			input.Placement = pricing
-		} else {
-			input.Bonus = pricing
-		}
+		priced[i] = s.repriceSelection(ctx, tx, selection)
 	}
+	input := pricingInputFor(priced, quotation.Discount, quotation.TaxRate)
 
 	summary, err := CalculatePricing(input)
 	if err != nil {
@@ -460,28 +461,12 @@ func (s *ServiceQuotationImpl) PreviewPricing(ctx context.Context, request webQu
 		taxRate = DefaultTaxRate
 	}
 
-	input := PricingInput{Discount: request.Discount, TaxRate: taxRate}
-	var sections []webQuotation.SelectionResponse
+	lines := s.buildLines(ctx, tx, request.Placement, request.Bonus)
+	input := pricingInputFor(lines, request.Discount, taxRate)
 
-	for _, pair := range []struct {
-		kind string
-		req  *webQuotation.SelectionRequest
-	}{
-		{models.SelectionKindPlacement, request.Placement},
-		{models.SelectionKindBonus, request.Bonus},
-	} {
-		if pair.req == nil {
-			continue
-		}
-
-		selection := s.buildSelection(ctx, tx, pair.kind, *pair.req)
-		pricing := SelectionPricing{Gross: selection.GrossPrice}
-		if pair.kind == models.SelectionKindPlacement {
-			input.Placement = pricing
-		} else {
-			input.Bonus = pricing
-		}
-		sections = append(sections, toSelectionResponse(selection))
+	sections := make([]webQuotation.SelectionResponse, len(lines))
+	for i, line := range lines {
+		sections[i] = toSelectionResponse(line)
 	}
 
 	summary, err := CalculatePricing(input)

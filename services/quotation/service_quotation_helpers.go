@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/malikabdulaziz/tmn-backend/exceptions"
@@ -161,22 +162,55 @@ func (s *ServiceQuotationImpl) assertCustomerAndBrand(ctx context.Context, tx *s
 // Selections
 // ---------------------------------------------------------------------------
 
-func (s *ServiceQuotationImpl) applySelections(ctx context.Context, tx *sql.Tx, quotationId int, placement, bonus *webQuotation.SelectionRequest) {
-	var selections []models.QuotationSelection
-	for _, pair := range []struct {
-		kind string
-		req  *webQuotation.SelectionRequest
+func (s *ServiceQuotationImpl) applySelections(ctx context.Context, tx *sql.Tx, quotationId int, placement, bonus webQuotation.SelectionLines) {
+	helpers.PanicIfError(s.RepositoryQuotationInterface.ReplaceSelections(ctx, tx, quotationId,
+		s.buildLines(ctx, tx, placement, bonus)))
+}
+
+// buildLines resolves both sides into priced lines: Placement first, then Bonus, each
+// side in the order the client sent it, numbered from 0 (2026-11-27).
+func (s *ServiceQuotationImpl) buildLines(ctx context.Context, tx *sql.Tx, placement, bonus webQuotation.SelectionLines) []models.QuotationSelection {
+	lines := []models.QuotationSelection{}
+	for _, side := range []struct {
+		kind  string
+		lines webQuotation.SelectionLines
 	}{
 		{models.SelectionKindPlacement, placement},
 		{models.SelectionKindBonus, bonus},
 	} {
-		if pair.req == nil {
-			continue
+		// The middleware refuses this too; the service does not rely on it.
+		if len(side.lines) > webQuotation.MaxLinesPerSide {
+			panic(exceptions.NewBadRequestError(
+				"a side can hold at most " + strconv.Itoa(webQuotation.MaxLinesPerSide) + " lines"))
 		}
-		selections = append(selections, s.buildSelection(ctx, tx, pair.kind, *pair.req))
+
+		for position, request := range side.lines {
+			line := s.buildSelection(ctx, tx, side.kind, request)
+			line.Position = position
+			lines = append(lines, line)
+		}
 	}
 
-	helpers.PanicIfError(s.RepositoryQuotationInterface.ReplaceSelections(ctx, tx, quotationId, selections))
+	return lines
+}
+
+// pricingInputFor adds up each side's lines: a side's gross is the sum of its lines'
+// grosses, each already priced on its own campaign values. The customer discount then
+// applies to the Placement total, exactly as it did to the single Placement selection.
+//
+// Lines that share a building are each counted in full: a package is a product with
+// its own price and audience, so two packages are two sales (decided 2026-11-27).
+func pricingInputFor(lines []models.QuotationSelection, discount, taxRate float64) PricingInput {
+	input := PricingInput{Discount: discount, TaxRate: taxRate}
+	for _, line := range lines {
+		if line.Kind == models.SelectionKindPlacement {
+			input.Placement.Gross += line.GrossPrice
+		} else {
+			input.Bonus.Gross += line.GrossPrice
+		}
+	}
+
+	return input
 }
 
 // buildSelection resolves a client's choice into a priced selection.
@@ -318,7 +352,10 @@ func (s *ServiceQuotationImpl) repriceSelection(ctx context.Context, tx *sql.Tx,
 		request.BuildingIds = append(request.BuildingIds, item.BuildingId)
 	}
 
-	return s.buildSelection(ctx, tx, selection.Kind, request)
+	repriced := s.buildSelection(ctx, tx, selection.Kind, request)
+	repriced.Position = selection.Position
+
+	return repriced
 }
 
 // grossFor prices one selection from the base weekly rate the resources carry.
@@ -404,7 +441,7 @@ func toSelectionResponse(s models.QuotationSelection) webQuotation.SelectionResp
 	spotsMultiplier, _ := SpotsMultiplier(s.Spots, s.SpotsBase)
 
 	return webQuotation.SelectionResponse{
-		Kind: s.Kind, Mode: s.Mode, SalesPackageId: s.SalesPackageId,
+		Kind: s.Kind, Position: s.Position, Mode: s.Mode, SalesPackageId: s.SalesPackageId,
 		SalesPackageName: s.SalesPackageName, TvcDurationSeconds: s.TvcDurationSeconds,
 		Weeks: s.Weeks, Spots: s.Spots, SpotsBase: s.SpotsBase, GrossPricePerWeek: perWeek, GrossPrice: s.GrossPrice,
 		DurationMultiplier: durationMultiplier, SpotsMultiplier: spotsMultiplier,
@@ -436,7 +473,8 @@ func toResponse(q models.Quotation, approvals []models.QuotationApproval) webQuo
 
 	return webQuotation.QuotationResponse{
 		Id: q.Id, QuoteNumber: q.QuoteNumber,
-		SalesUserId: q.SalesUserId, SalesName: q.SalesName, CreatedByName: q.CreatedByName,
+		SalesUserId: q.SalesUserId, SalesName: q.SalesName,
+		CreatedByUserId: q.CreatedByUserId, CreatedByName: q.CreatedByName,
 		IsProxyEntry: q.CreatedByUserId != q.SalesUserId,
 		CustomerId:   q.CustomerId, CustomerName: q.CustomerName,
 		BrandId: q.BrandId, BrandName: q.BrandName,
