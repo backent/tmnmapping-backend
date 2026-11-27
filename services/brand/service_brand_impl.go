@@ -11,6 +11,8 @@ import (
 	"github.com/malikabdulaziz/tmn-backend/models"
 	repositoriesBrand "github.com/malikabdulaziz/tmn-backend/repositories/brand"
 	repositoriesCustomer "github.com/malikabdulaziz/tmn-backend/repositories/customer"
+	repositoriesIndustry "github.com/malikabdulaziz/tmn-backend/repositories/industry"
+	servicesIndustry "github.com/malikabdulaziz/tmn-backend/services/industry"
 	"github.com/malikabdulaziz/tmn-backend/spreadsheets"
 	"github.com/malikabdulaziz/tmn-backend/web"
 	webBrand "github.com/malikabdulaziz/tmn-backend/web/brand"
@@ -20,14 +22,19 @@ type ServiceBrandImpl struct {
 	DB *sql.DB
 	repositoriesBrand.RepositoryBrandInterface
 	RepositoryCustomer repositoriesCustomer.RepositoryCustomerInterface
+	// RepositoryIndustry is the list a brand's industry is chosen from, the customers'
+	// one (2026-11-27, in place of the free-text category).
+	RepositoryIndustry repositoriesIndustry.RepositoryIndustryInterface
 }
 
 func NewServiceBrandImpl(
 	db *sql.DB,
 	repoBrand repositoriesBrand.RepositoryBrandInterface,
 	repoCustomer repositoriesCustomer.RepositoryCustomerInterface,
+	repoIndustry repositoriesIndustry.RepositoryIndustryInterface,
 ) ServiceBrandInterface {
-	return &ServiceBrandImpl{DB: db, RepositoryBrandInterface: repoBrand, RepositoryCustomer: repoCustomer}
+	return &ServiceBrandImpl{DB: db, RepositoryBrandInterface: repoBrand, RepositoryCustomer: repoCustomer,
+		RepositoryIndustry: repoIndustry}
 }
 
 func (s *ServiceBrandImpl) Create(ctx context.Context, request webBrand.CreateBrandRequest) webBrand.BrandResponse {
@@ -37,10 +44,11 @@ func (s *ServiceBrandImpl) Create(ctx context.Context, request webBrand.CreateBr
 
 	s.assertCustomerExists(ctx, tx, request.CustomerId)
 	s.assertCodeFree(ctx, tx, request.Code, 0)
+	industry := servicesIndustry.Resolve(ctx, tx, s.RepositoryIndustry, request.IndustryId, request.Industry, 0)
 
 	created, err := s.RepositoryBrandInterface.Create(ctx, tx, models.Brand{
 		Code: request.Code, CustomerId: request.CustomerId, Name: request.Name,
-		Category: request.Category, Status: request.Status,
+		IndustryId: industry.Id, Status: request.Status,
 		AttentionTo: request.AttentionTo, JobTitle: request.JobTitle,
 		ContactPhone: request.ContactPhone, ContactEmail: request.ContactEmail,
 		PaymentTerms: helpers.NormalizePaymentTerms(request.PaymentTerms),
@@ -92,11 +100,13 @@ func (s *ServiceBrandImpl) Update(ctx context.Context, request webBrand.UpdateBr
 
 	s.assertCustomerExists(ctx, tx, request.CustomerId)
 	s.assertCodeFree(ctx, tx, request.Code, id)
+	industry := servicesIndustry.Resolve(ctx, tx, s.RepositoryIndustry, request.IndustryId, request.Industry, existing.IndustryId)
 
 	existing.Code = request.Code
 	existing.CustomerId = request.CustomerId
 	existing.Name = request.Name
-	existing.Category = request.Category
+	existing.IndustryId = industry.Id
+	existing.Industry = industry.Name
 	existing.Status = request.Status
 	existing.AttentionTo = request.AttentionTo
 	existing.JobTitle = request.JobTitle
@@ -147,7 +157,7 @@ func (s *ServiceBrandImpl) Export(ctx context.Context, search string) ([]byte, e
 
 	rows := make([][]interface{}, len(list))
 	for i, item := range list {
-		rows[i] = []interface{}{item.Code, item.CustomerCode, item.Name, item.Category, item.Status,
+		rows[i] = []interface{}{item.Code, item.CustomerCode, item.Name, item.Industry, item.Status,
 			item.AttentionTo, item.JobTitle, item.ContactPhone, item.ContactEmail}
 	}
 
@@ -167,6 +177,12 @@ func (s *ServiceBrandImpl) Import(ctx context.Context, fileBytes []byte, fileTyp
 	}
 
 	colMap := spreadsheets.MapHeaderColumns(rows[0], TemplateColumns)
+	// A file from before 2026-11-27 heads the industry column "Category".
+	if _, found := colMap["industry"]; !found {
+		if legacy, ok := spreadsheets.MapHeaderColumns(rows[0], legacyCategoryColumn)["industry"]; ok {
+			colMap["industry"] = legacy
+		}
+	}
 	if missing := spreadsheets.MissingRequiredColumns(colMap, TemplateColumns); len(missing) > 0 {
 		panic(exceptions.NewBadRequestError("Missing required column(s): " + strings.Join(missing, ", ")))
 	}
@@ -174,6 +190,12 @@ func (s *ServiceBrandImpl) Import(ctx context.Context, fileBytes []byte, fileTyp
 	tx, err := s.DB.Begin()
 	helpers.PanicIfError(err)
 	defer helpers.CommitOrRollback(tx)
+
+	// The Industry column names an industry on the list (2026-11-27), matched ignoring
+	// case and extra spaces, as on the customer file.
+	industries, err := s.RepositoryIndustry.FindAll(ctx, tx, 100000, 0, "", "")
+	helpers.PanicIfError(err)
+	industryByName := servicesIndustry.ByName(industries)
 
 	result := web.NewImportResult()
 	type pending struct {
@@ -190,14 +212,14 @@ func (s *ServiceBrandImpl) Import(ctx context.Context, fileBytes []byte, fileTyp
 		code := spreadsheets.ColValue(row, colMap, "code")
 		customerCode := spreadsheets.ColValue(row, colMap, "customer_code")
 		name := spreadsheets.ColValue(row, colMap, "name")
-		category := spreadsheets.ColValue(row, colMap, "category")
+		industry := spreadsheets.ColValue(row, colMap, "industry")
 		status := strings.ToLower(spreadsheets.ColValue(row, colMap, "status"))
 		attentionTo := spreadsheets.ColValue(row, colMap, "attention_to")
 		jobTitle := spreadsheets.ColValue(row, colMap, "job_title")
 		contactPhone := spreadsheets.ColValue(row, colMap, "contact_phone")
 		contactEmail := spreadsheets.ColValue(row, colMap, "contact_email")
 
-		if code == "" && customerCode == "" && name == "" && category == "" && status == "" &&
+		if code == "" && customerCode == "" && name == "" && industry == "" && status == "" &&
 			attentionTo == "" && jobTitle == "" && contactPhone == "" && contactEmail == "" {
 			continue
 		}
@@ -250,13 +272,29 @@ func (s *ServiceBrandImpl) Import(ctx context.Context, fileBytes []byte, fileTyp
 		helpers.PanicIfError(err)
 
 		item := pending{brand: models.Brand{
-			Code: code, CustomerId: customer.Id, Name: name, Category: category, Status: status,
+			Code: code, CustomerId: customer.Id, Name: name, Status: status,
 			AttentionTo: attentionTo, JobTitle: jobTitle,
 			ContactPhone: contactPhone, ContactEmail: contactEmail,
 		}}
 
 		existing, err := s.RepositoryBrandInterface.FindByCode(ctx, tx, code)
-		if err == nil {
+		found := err == nil
+		if industry != "" {
+			match, known := industryByName[servicesIndustry.LookupKey(industry)]
+			if !known {
+				result.AddError(rowNumber, "Industry", industry,
+					"Not on the industry list. Use a name from the list, or ask an admin to add it")
+				continue
+			}
+			// An inactive industry is not given to anyone new, but a brand that
+			// already has it keeps it.
+			if match.Status != models.StatusActive && !(found && existing.IndustryId == match.Id) {
+				result.AddError(rowNumber, "Industry", industry, "This industry is inactive")
+				continue
+			}
+			item.brand.IndustryId = match.Id
+		}
+		if found {
 			item.existing = true
 			item.id = existing.Id
 			// The template has no payment terms column, so an upload never changes
@@ -325,7 +363,8 @@ func (s *ServiceBrandImpl) assertCodeFree(ctx context.Context, tx *sql.Tx, code 
 func brandToResponse(b models.Brand) webBrand.BrandResponse {
 	return webBrand.BrandResponse{
 		Id: b.Id, Code: b.Code, CustomerId: b.CustomerId, CustomerCode: b.CustomerCode,
-		CustomerName: b.CustomerName, Name: b.Name, Category: b.Category, Status: b.Status,
+		CustomerName: b.CustomerName, Name: b.Name, IndustryId: b.IndustryId, Industry: b.Industry,
+		Status:      b.Status,
 		AttentionTo: b.AttentionTo, JobTitle: b.JobTitle,
 		ContactPhone: b.ContactPhone, ContactEmail: b.ContactEmail,
 		PaymentTerms: b.PaymentTerms,

@@ -11,6 +11,7 @@ type IndustryResponse struct {
 	Name          string `json:"name"`
 	Status        string `json:"status"`
 	CustomerCount int    `json:"customer_count"`
+	BrandCount    int    `json:"brand_count"`
 	CreatedAt     string `json:"created_at"`
 	UpdatedAt     string `json:"updated_at"`
 }

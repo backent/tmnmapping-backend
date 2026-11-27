@@ -16,8 +16,8 @@ var TemplateColumns = []spreadsheets.SheetColumn{
 		Note: "The advertiser brand a quotation is raised for.",
 	},
 	{
-		Key: "category", Header: "Category", Required: false, Example: "Ready-to-drink coffee",
-		Note: "Optional. Free text, used for reporting only.",
+		Key: "industry", Header: "Industry", Required: false, Example: "Food & Beverage",
+		Note: "Optional. A name from the industry list (Sales → Industries), the same list customers use. Case and extra spaces are ignored. A file with this column headed Category, as before, is read the same way.",
 	},
 	{
 		Key: "status", Header: "Status", Required: false, Example: "active",
@@ -61,3 +61,7 @@ func brandContactError(attentionTo, jobTitle, contactPhone, contactEmail string)
 
 	return ""
 }
+
+// legacyCategoryColumn reads the industry from a column headed "Category", as brand
+// files were before 2026-11-27.
+var legacyCategoryColumn = []spreadsheets.SheetColumn{{Key: "industry", Header: "Category"}}

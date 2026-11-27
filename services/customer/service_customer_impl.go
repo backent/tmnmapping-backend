@@ -295,34 +295,10 @@ func (s *ServiceCustomerImpl) Import(ctx context.Context, fileBytes []byte, file
 	return *result
 }
 
-// resolveIndustry turns what the client sent into an industry on the list: the id, or
-// for a client from before the list existed, a name. Nothing sent is no industry.
-//
-// An inactive industry cannot be chosen, but a customer that already has it keeps it
-// (currentId), so a save does not fail over an untouched field.
+// resolveIndustry turns what the client sent into an industry on the list; see
+// servicesIndustry.Resolve, which brands share.
 func (s *ServiceCustomerImpl) resolveIndustry(ctx context.Context, tx *sql.Tx, id int, name string, currentId int) models.Industry {
-	var industry models.Industry
-	var err error
-
-	switch {
-	case id > 0:
-		industry, err = s.RepositoryIndustry.FindById(ctx, tx, id)
-	case strings.TrimSpace(name) != "":
-		industry, err = s.RepositoryIndustry.FindByName(ctx, tx, servicesIndustry.NormalizeName(name))
-	default:
-		return models.Industry{}
-	}
-
-	if err == sql.ErrNoRows {
-		panic(exceptions.NewBadRequestError("that industry is not on the industry list"))
-	}
-	helpers.PanicIfError(err)
-
-	if industry.Status != models.StatusActive && industry.Id != currentId {
-		panic(exceptions.NewBadRequestError("\"" + industry.Name + "\" is inactive; choose another industry"))
-	}
-
-	return industry
+	return servicesIndustry.Resolve(ctx, tx, s.RepositoryIndustry, id, name, currentId)
 }
 
 // assertCodeFree rejects a code already used by a different customer, so the caller

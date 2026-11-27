@@ -20,6 +20,29 @@ import (
 func newBrandService(t *testing.T) (serviceBrand.ServiceBrandInterface, *mocks.MockRepositoryBrand, func()) {
 	t.Helper()
 
+	svc, brands, _, assertMock := newBrandServiceWithIndustries(t, true)
+
+	return svc, brands, assertMock
+}
+
+// The industry list the brand tests pick from (2026-11-27): Food & Beverage active,
+// Tobacco inactive.
+var (
+	foodAndBeverage = models.Industry{Id: 1, Name: "Food & Beverage", Status: models.StatusActive}
+	tobacco         = models.Industry{Id: 2, Name: "Tobacco", Status: models.StatusInactive}
+)
+
+// commits is false for a test whose save is refused, which rolls back.
+func newBrandServiceWithIndustries(t *testing.T, commits bool) (serviceBrand.ServiceBrandInterface, *mocks.MockRepositoryBrand, *mocks.MockRepositoryIndustry, func()) {
+	t.Helper()
+
+	industries := &mocks.MockRepositoryIndustry{}
+	industries.On("FindAll", mock.Anything, mock.Anything, mock.Anything, mock.Anything, "", "").
+		Return([]models.Industry{foodAndBeverage, tobacco}, nil).Maybe()
+	industries.On("FindById", mock.Anything, mock.Anything, 1).Return(foodAndBeverage, nil).Maybe()
+	industries.On("FindById", mock.Anything, mock.Anything, 2).Return(tobacco, nil).Maybe()
+	industries.On("FindById", mock.Anything, mock.Anything, 99).Return(models.Industry{}, sql.ErrNoRows).Maybe()
+
 	db, sqlMock := testutil.NewMockDB(t)
 	brands := &mocks.MockRepositoryBrand{}
 	customers := &mocks.MockRepositoryCustomer{}
@@ -28,9 +51,13 @@ func newBrandService(t *testing.T) (serviceBrand.ServiceBrandInterface, *mocks.M
 		Return(models.Customer{Id: 1, Code: "CUST-001"}, nil).Maybe()
 
 	sqlMock.ExpectBegin()
-	sqlMock.ExpectCommit()
+	if commits {
+		sqlMock.ExpectCommit()
+	} else {
+		sqlMock.ExpectRollback()
+	}
 
-	return serviceBrand.NewServiceBrandImpl(db, brands, customers), brands, func() {
+	return serviceBrand.NewServiceBrandImpl(db, brands, customers, industries), brands, industries, func() {
 		assert.NoError(t, sqlMock.ExpectationsWereMet())
 	}
 }
