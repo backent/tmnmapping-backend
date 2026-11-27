@@ -86,7 +86,8 @@ type CreateQuotationRequest struct {
 
 	// PaymentTerms is the Terms Of Payment text, one term per line. Left empty, a new
 	// quotation gets the template wording and an existing one keeps what it has.
-	PaymentTerms string `json:"payment_terms" validate:"omitempty,max=2000"`
+	// At most 500 characters (2026-11-27, was 2000), the same cap as a customer's terms.
+	PaymentTerms string `json:"payment_terms" validate:"omitempty,max=500"`
 
 	// Placement and Bonus are each a list of lines. Placement is required on submit, not
 	// on save, so a draft may hold none.

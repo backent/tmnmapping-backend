@@ -15,7 +15,9 @@ type CreateCustomerRequest struct {
 
 	// PaymentTerms is this customer's Terms Of Payment, one term per line
 	// (2026-11-27). Empty means the template wording.
-	PaymentTerms string `json:"payment_terms" validate:"omitempty,max=2000"`
+	// At most 500 characters (2026-11-27, was 2000): about three times the template
+	// wording, and still fits under Terms Of Payment on the printed document.
+	PaymentTerms string `json:"payment_terms" validate:"omitempty,max=500"`
 }
 
 type UpdateCustomerRequest struct {
@@ -31,7 +33,9 @@ type UpdateCustomerRequest struct {
 
 	// PaymentTerms is this customer's Terms Of Payment, one term per line
 	// (2026-11-27). Empty means the template wording.
-	PaymentTerms string `json:"payment_terms" validate:"omitempty,max=2000"`
+	// At most 500 characters (2026-11-27, was 2000): about three times the template
+	// wording, and still fits under Terms Of Payment on the printed document.
+	PaymentTerms string `json:"payment_terms" validate:"omitempty,max=500"`
 }
 
 type CustomerResponse struct {
