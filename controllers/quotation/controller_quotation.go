@@ -97,7 +97,8 @@ func (c *ControllerQuotationImpl) PreviewPricing(w http.ResponseWriter, r *http.
 }
 
 func (c *ControllerQuotationImpl) DashboardCounts(w http.ResponseWriter, r *http.Request, p httprouter.Params) {
-	resp := c.service.DashboardCounts(r.Context(), actorOf(r))
+	// all=true counts the whole pipeline for a quotation admin's "All quotations" view.
+	resp := c.service.DashboardCounts(r.Context(), actorOf(r), r.URL.Query().Get("all") == "true")
 	helpers.ReturnReponseJSON(w, web.WebResponse{Status: "OK", Code: http.StatusOK, Data: resp})
 }
 

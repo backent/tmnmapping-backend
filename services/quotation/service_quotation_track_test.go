@@ -240,7 +240,7 @@ func TestPreviewPricing_PricesSpotsOnTheChosenBase(t *testing.T) {
 		priceable(d)
 
 		request := previewRequest(1)
-		request.Placement.Spots, request.Placement.SpotsBase = 180, tc.base
+		request.Placement[0].Spots, request.Placement[0].SpotsBase = 180, tc.base
 
 		response := svc.PreviewPricing(context.Background(), request, salesActor(111))
 
@@ -257,7 +257,7 @@ func TestPreviewPricing_RefusesSpotsOffTheChosenBase(t *testing.T) {
 	priceable(d)
 
 	request := previewRequest(1)
-	request.Placement.Spots, request.Placement.SpotsBase = 120, 90
+	request.Placement[0].Spots, request.Placement[0].SpotsBase = 120, 90
 
 	assert.PanicsWithValue(t,
 		exceptions.NewBadRequestError(service.ErrSpotsUnit.Error()),

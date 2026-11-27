@@ -97,7 +97,7 @@ type Quotation struct {
 	ApprovalTrack string `json:"approval_track"`
 }
 
-// QuotationCampaignLine is one selection reduced to what the quotation list shows:
+// QuotationCampaignLine is one line reduced to what the quotation list shows:
 // what was chosen and for how long, without its buildings or prices.
 type QuotationCampaignLine struct {
 	QuotationId      int
@@ -108,11 +108,15 @@ type QuotationCampaignLine struct {
 	BuildingCount    int
 }
 
-// QuotationSelection is one side of a quotation: Placement or Bonus.
+// QuotationSelection is one line of a quotation: one package, or a group of
+// buildings, with its own campaign values. Kind says which side it is on, Placement or
+// Bonus, and Position orders the lines within that side, from 0 (2026-11-27; a side
+// held exactly one selection before).
 type QuotationSelection struct {
 	Id          int    `json:"id"`
 	QuotationId int    `json:"quotation_id"`
 	Kind        string `json:"kind"`
+	Position    int    `json:"position"`
 	Mode        string `json:"mode"`
 
 	SalesPackageId   int    `json:"sales_package_id"`

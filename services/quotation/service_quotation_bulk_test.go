@@ -25,10 +25,10 @@ func buildingAt(id int, name string, audience, impression int) models.Building {
 func previewRequest(ids ...int) webQuotation.PricingPreviewRequest {
 	return webQuotation.PricingPreviewRequest{
 		Discount: 50,
-		Placement: &webQuotation.SelectionRequest{
+		Placement: webQuotation.SelectionLines{{
 			Mode: models.SelectionModeBuilding, BuildingIds: ids,
 			TvcDurationSeconds: 15, Weeks: 4, Spots: 90, SpotsBase: 90, // the base unit
-		},
+		}},
 	}
 }
 

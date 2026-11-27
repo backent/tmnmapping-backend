@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"strconv"
 
 	"github.com/go-playground/validator/v10"
 	"github.com/julienschmidt/httprouter"
@@ -83,13 +84,16 @@ func (m *QuotationMiddleware) ValidatePricingPreview(next httprouter.Handle) htt
 	}
 }
 
-// validateSelections checks the nested selections, which struct validation on the
-// parent does not reach through a pointer.
-func validateSelections(validate *validator.Validate, selections ...*webQuotation.SelectionRequest) {
-	for _, selection := range selections {
-		if selection == nil {
-			continue
+// validateSelections checks every line of each side, which struct validation on the
+// parent does not reach into, and caps how many lines a side may hold.
+func validateSelections(validate *validator.Validate, sides ...webQuotation.SelectionLines) {
+	for _, lines := range sides {
+		if len(lines) > webQuotation.MaxLinesPerSide {
+			panic(exceptions.NewBadRequestError(
+				"a side can hold at most " + strconv.Itoa(webQuotation.MaxLinesPerSide) + " lines"))
 		}
-		helpers.PanicIfError(validate.Struct(*selection))
+		for _, line := range lines {
+			helpers.PanicIfError(validate.Struct(line))
+		}
 	}
 }

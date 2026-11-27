@@ -85,8 +85,8 @@ func (m *MockRepositoryQuotation) NextQuoteNumber(ctx context.Context, tx *sql.T
 	return args.String(0), args.Error(1)
 }
 
-func (m *MockRepositoryQuotation) CountByStatusForOwner(ctx context.Context, tx *sql.Tx, ownerUserId int) (map[string]int, error) {
-	args := m.Called(ctx, tx, ownerUserId)
+func (m *MockRepositoryQuotation) CountByStatus(ctx context.Context, tx *sql.Tx, scope repositoriesQuotation.ListScope) (map[string]int, error) {
+	args := m.Called(ctx, tx, scope)
 	return args.Get(0).(map[string]int), args.Error(1)
 }
 
