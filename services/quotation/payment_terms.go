@@ -1,6 +1,6 @@
 package quotation
 
-import "strings"
+import "github.com/malikabdulaziz/tmn-backend/helpers"
 
 // DefaultPaymentTerms is the "Terms Of Payment" wording of the 2026 quotation
 // template, one term per line (2026-11-11). It is what a new quotation starts with
@@ -13,18 +13,8 @@ import "strings"
 const DefaultPaymentTerms = "50% Down Payment before campaign start (The invoice need to be pay within 30 days after received the invoice)\n" +
 	"50% Final Payment after campaign end"
 
-// NormalizePaymentTerms trims each line and drops blank ones, so what is stored is
-// exactly what prints, one term per line. Windows line endings are folded to "\n".
-// An all-blank input comes back empty, meaning "not given".
+// NormalizePaymentTerms trims each line and drops blank ones; see
+// helpers.NormalizePaymentTerms, which customers share (2026-11-27).
 func NormalizePaymentTerms(text string) string {
-	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-
-	kept := lines[:0]
-	for _, line := range lines {
-		if trimmed := strings.TrimSpace(line); trimmed != "" {
-			kept = append(kept, trimmed)
-		}
-	}
-
-	return strings.Join(kept, "\n")
+	return helpers.NormalizePaymentTerms(text)
 }

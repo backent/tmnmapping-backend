@@ -119,12 +119,14 @@ func (s *ServiceQuotationImpl) assertCanCreateFor(ctx context.Context, tx *sql.T
 
 // assertCustomerAndBrand enforces the visibility rule the whole customer model
 // exists for: a seller may only quote a customer+brand they are the PIC for.
-func (s *ServiceQuotationImpl) assertCustomerAndBrand(ctx context.Context, tx *sql.Tx, customerId, brandId, ownerId int, actor Actor) {
-	if _, err := s.RepositoryCustomer.FindById(ctx, tx, customerId); err == sql.ErrNoRows {
+//
+// It returns the customer, whose payment terms a new quotation starts from.
+func (s *ServiceQuotationImpl) assertCustomerAndBrand(ctx context.Context, tx *sql.Tx, customerId, brandId, ownerId int, actor Actor) models.Customer {
+	customer, err := s.RepositoryCustomer.FindById(ctx, tx, customerId)
+	if err == sql.ErrNoRows {
 		panic(exceptions.NewBadRequestError("customer not found"))
-	} else {
-		helpers.PanicIfError(err)
 	}
+	helpers.PanicIfError(err)
 
 	brand, err := s.RepositoryBrand.FindById(ctx, tx, brandId)
 	if err == sql.ErrNoRows {
@@ -156,6 +158,21 @@ func (s *ServiceQuotationImpl) assertCustomerAndBrand(ctx context.Context, tx *s
 	if !IsQuotationAdmin(actor.Role) && assignment.SalesUserId != ownerId {
 		panic(exceptions.NewForbidden("that customer and brand are assigned to a different sales owner"))
 	}
+
+	return customer
+}
+
+// initialPaymentTerms is what a new quotation stores when the seller sent none: the
+// customer's terms, or the template wording when the customer has none (2026-11-27).
+func initialPaymentTerms(sent string, customer models.Customer) string {
+	if terms := NormalizePaymentTerms(sent); terms != "" {
+		return terms
+	}
+	if terms := NormalizePaymentTerms(customer.PaymentTerms); terms != "" {
+		return terms
+	}
+
+	return DefaultPaymentTerms
 }
 
 // ---------------------------------------------------------------------------

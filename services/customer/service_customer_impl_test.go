@@ -491,3 +491,66 @@ func TestUpdate_ClearsTheIndustry(t *testing.T) {
 	repo.AssertExpectations(t)
 	assertMock()
 }
+
+// ---------------------------------------------------------------------------
+// Terms of payment per customer (2026-11-27)
+// ---------------------------------------------------------------------------
+
+// Stored as it prints: one term per line, trimmed, blank lines dropped.
+func TestCreate_StoresTheCustomersPaymentTermsTidied(t *testing.T) {
+	svc, repo, assertMock := newService(t, true)
+
+	repo.On("FindByCode", mock.Anything, mock.Anything, "CUST-040").Return(models.Customer{}, sql.ErrNoRows)
+	repo.On("Create", mock.Anything, mock.Anything, mock.MatchedBy(func(c models.Customer) bool {
+		return c.PaymentTerms == "30% Down Payment\n70% Final Payment"
+	})).Return(models.Customer{Id: 40, PaymentTerms: "30% Down Payment\n70% Final Payment"}, nil).Once()
+
+	response := svc.Create(context.Background(), webCustomer.CreateCustomerRequest{
+		Code: "CUST-040", Name: "Terms Co", Status: models.StatusActive,
+		PaymentTerms: "  30% Down Payment \r\n\n 70% Final Payment  ",
+	})
+
+	assert.Equal(t, "30% Down Payment\n70% Final Payment", response.PaymentTerms)
+	repo.AssertExpectations(t)
+	assertMock()
+}
+
+// Emptying the field returns the customer to the template wording.
+func TestUpdate_ClearsTheCustomersPaymentTerms(t *testing.T) {
+	svc, repo, assertMock := newService(t, true)
+
+	repo.On("FindById", mock.Anything, mock.Anything, 41).
+		Return(models.Customer{Id: 41, Code: "CUST-041", PaymentTerms: "30% Down Payment"}, nil)
+	repo.On("FindByCode", mock.Anything, mock.Anything, "CUST-041").Return(models.Customer{Id: 41, Code: "CUST-041"}, nil)
+	repo.On("Update", mock.Anything, mock.Anything, mock.MatchedBy(func(c models.Customer) bool {
+		return c.PaymentTerms == ""
+	})).Return(models.Customer{Id: 41}, nil).Once()
+
+	svc.Update(context.Background(), webCustomer.UpdateCustomerRequest{
+		Code: "CUST-041", Name: "Terms Co", Status: models.StatusActive, PaymentTerms: "  \n ",
+	}, 41)
+
+	repo.AssertExpectations(t)
+	assertMock()
+}
+
+// The upload template has no payment terms column, so re-importing a customer must
+// not wipe the terms someone set on the form.
+func TestImport_KeepsTheCustomersPaymentTermsOnUpdate(t *testing.T) {
+	svc, repo, assertMock := newService(t, true)
+
+	repo.On("FindByCode", mock.Anything, mock.Anything, "CUST-042").
+		Return(models.Customer{Id: 42, Code: "CUST-042", PaymentTerms: "30% Down Payment"}, nil)
+	repo.On("Update", mock.Anything, mock.Anything, mock.MatchedBy(func(c models.Customer) bool {
+		return c.Id == 42 && c.Name == "Renamed by upload" && c.PaymentTerms == "30% Down Payment"
+	})).Return(models.Customer{Id: 42}, nil).Once()
+
+	result := svc.Import(context.Background(), csv(
+		"Customer Code,Customer Name,Industry,Status",
+		"CUST-042,Renamed by upload,,active",
+	), "csv")
+
+	assert.True(t, result.Imported)
+	repo.AssertExpectations(t)
+	assertMock()
+}

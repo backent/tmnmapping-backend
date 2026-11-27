@@ -12,6 +12,10 @@ type CreateCustomerRequest struct {
 	// Industry is read only when IndustryId is 0: an industry's name, as a client sent
 	// before the list existed. It must name an industry on the list.
 	Industry string `json:"industry" validate:"omitempty,max=100"`
+
+	// PaymentTerms is this customer's Terms Of Payment, one term per line
+	// (2026-11-27). Empty means the template wording.
+	PaymentTerms string `json:"payment_terms" validate:"omitempty,max=2000"`
 }
 
 type UpdateCustomerRequest struct {
@@ -24,17 +28,22 @@ type UpdateCustomerRequest struct {
 	// Industry is read only when IndustryId is 0: an industry's name, as a client sent
 	// before the list existed. It must name an industry on the list.
 	Industry string `json:"industry" validate:"omitempty,max=100"`
+
+	// PaymentTerms is this customer's Terms Of Payment, one term per line
+	// (2026-11-27). Empty means the template wording.
+	PaymentTerms string `json:"payment_terms" validate:"omitempty,max=2000"`
 }
 
 type CustomerResponse struct {
-	Id         int    `json:"id"`
-	Code       string `json:"code"`
-	Name       string `json:"name"`
-	IndustryId int    `json:"industry_id"`
-	Industry   string `json:"industry"`
-	Status     string `json:"status"`
-	CreatedAt  string `json:"created_at"`
-	UpdatedAt  string `json:"updated_at"`
+	Id           int    `json:"id"`
+	Code         string `json:"code"`
+	Name         string `json:"name"`
+	IndustryId   int    `json:"industry_id"`
+	Industry     string `json:"industry"`
+	PaymentTerms string `json:"payment_terms"`
+	Status       string `json:"status"`
+	CreatedAt    string `json:"created_at"`
+	UpdatedAt    string `json:"updated_at"`
 }
 
 type CustomerRequestFindAll struct {

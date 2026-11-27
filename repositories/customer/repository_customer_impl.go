@@ -16,7 +16,7 @@ func NewRepositoryCustomerImpl() RepositoryCustomerInterface {
 
 // A customer is read with its industry's name (2026-11-27: industries are a list,
 // and customers.industry_id points into it).
-const customerColumns = "c.id, c.code, c.name, COALESCE(c.industry_id, 0), COALESCE(i.name, ''), c.status, c.created_at, c.updated_at"
+const customerColumns = "c.id, c.code, c.name, COALESCE(c.industry_id, 0), COALESCE(i.name, ''), COALESCE(c.payment_terms, ''), c.status, c.created_at, c.updated_at"
 
 var customerFrom = " FROM " + models.CustomerTable + " c LEFT JOIN " + models.IndustryTable + " i ON i.id = c.industry_id"
 
@@ -44,7 +44,7 @@ func customerSafeOrder(orderBy, orderDirection string) (string, string) {
 
 func scanCustomer(rows *sql.Rows) (models.Customer, error) {
 	var n models.NullAbleCustomer
-	if err := rows.Scan(&n.Id, &n.Code, &n.Name, &n.IndustryId, &n.Industry, &n.Status, &n.CreatedAt, &n.UpdatedAt); err != nil {
+	if err := rows.Scan(&n.Id, &n.Code, &n.Name, &n.IndustryId, &n.Industry, &n.PaymentTerms, &n.Status, &n.CreatedAt, &n.UpdatedAt); err != nil {
 		return models.Customer{}, err
 	}
 
@@ -53,8 +53,9 @@ func scanCustomer(rows *sql.Rows) (models.Customer, error) {
 
 func (r *RepositoryCustomerImpl) Create(ctx context.Context, tx *sql.Tx, customer models.Customer) (models.Customer, error) {
 	SQL := "INSERT INTO " + models.CustomerTable +
-		" (code, name, industry_id, status) VALUES ($1, $2, $3, $4) RETURNING id, created_at, updated_at"
-	err := tx.QueryRowContext(ctx, SQL, customer.Code, customer.Name, nullIfZero(customer.IndustryId), customer.Status).
+		" (code, name, industry_id, payment_terms, status) VALUES ($1, $2, $3, $4, $5) RETURNING id, created_at, updated_at"
+	err := tx.QueryRowContext(ctx, SQL, customer.Code, customer.Name, nullIfZero(customer.IndustryId),
+		nullIfEmpty(customer.PaymentTerms), customer.Status).
 		Scan(&customer.Id, &customer.CreatedAt, &customer.UpdatedAt)
 
 	return customer, err
@@ -131,8 +132,9 @@ func (r *RepositoryCustomerImpl) findOne(ctx context.Context, tx *sql.Tx, where 
 
 func (r *RepositoryCustomerImpl) Update(ctx context.Context, tx *sql.Tx, customer models.Customer) (models.Customer, error) {
 	SQL := "UPDATE " + models.CustomerTable +
-		" SET code = $1, name = $2, industry_id = $3, status = $4, updated_at = $5 WHERE id = $6 RETURNING updated_at"
+		" SET code = $1, name = $2, industry_id = $3, payment_terms = $4, status = $5, updated_at = $6 WHERE id = $7 RETURNING updated_at"
 	err := tx.QueryRowContext(ctx, SQL, customer.Code, customer.Name, nullIfZero(customer.IndustryId),
+		nullIfEmpty(customer.PaymentTerms),
 		customer.Status, time.Now(), customer.Id).Scan(&customer.UpdatedAt)
 
 	return customer, err
@@ -156,6 +158,14 @@ func (r *RepositoryCustomerImpl) CountBrands(ctx context.Context, tx *sql.Tx, cu
 
 func nullIfZero(value int) interface{} {
 	if value == 0 {
+		return nil
+	}
+
+	return value
+}
+
+func nullIfEmpty(value string) interface{} {
+	if value == "" {
 		return nil
 	}
 
