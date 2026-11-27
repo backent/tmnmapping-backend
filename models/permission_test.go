@@ -98,6 +98,7 @@ func TestPermissions_WritesAreAdminOnly(t *testing.T) {
 // quotationAdministration is every admin-only write that sales admin also holds.
 var quotationAdministration = map[string]bool{
 	models.PermissionSalesAssignmentsManage: true,
+	models.PermissionIndustriesManage:       true,
 	models.PermissionRateCardsManage:        true,
 	models.PermissionRateCardsPublish:       true,
 }
@@ -117,6 +118,7 @@ func TestSalesAdminAdministersQuotations(t *testing.T) {
 		models.PermissionRateCardsManage,
 		models.PermissionRateCardsPublish,
 		models.PermissionAdvertiserScreen,
+		models.PermissionIndustriesManage,
 	} {
 		assert.True(t, models.RoleCan(models.RoleSalesAdmin, permission), "sales admin should hold %q", permission)
 	}
@@ -154,6 +156,13 @@ func TestSalesManagesCommercialMasterData(t *testing.T) {
 		assert.True(t, models.RoleCan(models.RoleSales, permission),
 			"sales should hold %q", permission)
 	}
+}
+
+// The industry list is maintained, not self-served (2026-11-27): a seller picks an
+// industry but cannot add one, so a misspelling cannot reach the list.
+func TestSalesPicksButDoesNotMaintainIndustries(t *testing.T) {
+	assert.True(t, models.RoleCan(models.RoleSales, models.PermissionCustomersView))
+	assert.False(t, models.RoleCan(models.RoleSales, models.PermissionIndustriesManage))
 }
 
 // Everything sales must NOT gain from that change: the map, the building records

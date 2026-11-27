@@ -10,6 +10,8 @@ import (
 	"github.com/malikabdulaziz/tmn-backend/helpers"
 	"github.com/malikabdulaziz/tmn-backend/models"
 	repositoriesCustomer "github.com/malikabdulaziz/tmn-backend/repositories/customer"
+	repositoriesIndustry "github.com/malikabdulaziz/tmn-backend/repositories/industry"
+	servicesIndustry "github.com/malikabdulaziz/tmn-backend/services/industry"
 	"github.com/malikabdulaziz/tmn-backend/spreadsheets"
 	"github.com/malikabdulaziz/tmn-backend/web"
 	webCustomer "github.com/malikabdulaziz/tmn-backend/web/customer"
@@ -18,10 +20,15 @@ import (
 type ServiceCustomerImpl struct {
 	DB *sql.DB
 	repositoriesCustomer.RepositoryCustomerInterface
+	RepositoryIndustry repositoriesIndustry.RepositoryIndustryInterface
 }
 
-func NewServiceCustomerImpl(db *sql.DB, repo repositoriesCustomer.RepositoryCustomerInterface) ServiceCustomerInterface {
-	return &ServiceCustomerImpl{DB: db, RepositoryCustomerInterface: repo}
+func NewServiceCustomerImpl(
+	db *sql.DB,
+	repo repositoriesCustomer.RepositoryCustomerInterface,
+	industries repositoriesIndustry.RepositoryIndustryInterface,
+) ServiceCustomerInterface {
+	return &ServiceCustomerImpl{DB: db, RepositoryCustomerInterface: repo, RepositoryIndustry: industries}
 }
 
 func (s *ServiceCustomerImpl) Create(ctx context.Context, request webCustomer.CreateCustomerRequest) webCustomer.CustomerResponse {
@@ -30,12 +37,14 @@ func (s *ServiceCustomerImpl) Create(ctx context.Context, request webCustomer.Cr
 	defer helpers.CommitOrRollback(tx)
 
 	s.assertCodeFree(ctx, tx, request.Code, 0)
+	industry := s.resolveIndustry(ctx, tx, request.IndustryId, request.Industry, 0)
 
 	created, err := s.RepositoryCustomerInterface.Create(ctx, tx, models.Customer{
-		Code:     request.Code,
-		Name:     request.Name,
-		Industry: request.Industry,
-		Status:   request.Status,
+		Code:       request.Code,
+		Name:       request.Name,
+		IndustryId: industry.Id,
+		Industry:   industry.Name,
+		Status:     request.Status,
 	})
 	helpers.PanicIfError(err)
 
@@ -89,9 +98,12 @@ func (s *ServiceCustomerImpl) Update(ctx context.Context, request webCustomer.Up
 
 	s.assertCodeFree(ctx, tx, request.Code, id)
 
+	industry := s.resolveIndustry(ctx, tx, request.IndustryId, request.Industry, existing.IndustryId)
+
 	existing.Code = request.Code
 	existing.Name = request.Name
-	existing.Industry = request.Industry
+	existing.IndustryId = industry.Id
+	existing.Industry = industry.Name
 	existing.Status = request.Status
 
 	updated, err := s.RepositoryCustomerInterface.Update(ctx, tx, existing)
@@ -175,6 +187,15 @@ func (s *ServiceCustomerImpl) Import(ctx context.Context, fileBytes []byte, file
 	helpers.PanicIfError(err)
 	defer helpers.CommitOrRollback(tx)
 
+	// The Industry column names an industry on the list (2026-11-27), matched ignoring
+	// case and extra spaces. One read for the whole file.
+	industries, err := s.RepositoryIndustry.FindAll(ctx, tx, 100000, 0, "", "")
+	helpers.PanicIfError(err)
+	industryByName := make(map[string]models.Industry, len(industries))
+	for _, industry := range industries {
+		industryByName[strings.ToLower(industry.Name)] = industry
+	}
+
 	result := web.NewImportResult()
 	type pending struct {
 		customer models.Customer
@@ -219,16 +240,33 @@ func (s *ServiceCustomerImpl) Import(ctx context.Context, fileBytes []byte, file
 		}
 		seenCodes[code] = rowNumber
 
-		item := pending{customer: models.Customer{
-			Code: code, Name: name, Industry: industry, Status: status,
-		}}
-
 		existing, err := s.RepositoryCustomerInterface.FindByCode(ctx, tx, code)
-		if err == nil {
+		if err != nil && err != sql.ErrNoRows {
+			helpers.PanicIfError(err)
+		}
+		found := err == nil
+
+		item := pending{customer: models.Customer{Code: code, Name: name, Status: status}}
+		if industry != "" {
+			match, known := industryByName[strings.ToLower(servicesIndustry.NormalizeName(industry))]
+			if !known {
+				result.AddError(rowNumber, "Industry", industry,
+					"Not on the industry list. Use a name from the list, or ask an admin to add it")
+				continue
+			}
+			// An inactive industry is not given to anyone new, but a customer that
+			// already has it keeps it.
+			if match.Status != models.StatusActive && !(found && existing.IndustryId == match.Id) {
+				result.AddError(rowNumber, "Industry", industry, "This industry is inactive")
+				continue
+			}
+			item.customer.IndustryId = match.Id
+			item.customer.Industry = match.Name
+		}
+
+		if found {
 			item.existing = true
 			item.id = existing.Id
-		} else if err != sql.ErrNoRows {
-			helpers.PanicIfError(err)
 		}
 
 		queue = append(queue, item)
@@ -257,6 +295,36 @@ func (s *ServiceCustomerImpl) Import(ctx context.Context, fileBytes []byte, file
 	return *result
 }
 
+// resolveIndustry turns what the client sent into an industry on the list: the id, or
+// for a client from before the list existed, a name. Nothing sent is no industry.
+//
+// An inactive industry cannot be chosen, but a customer that already has it keeps it
+// (currentId), so a save does not fail over an untouched field.
+func (s *ServiceCustomerImpl) resolveIndustry(ctx context.Context, tx *sql.Tx, id int, name string, currentId int) models.Industry {
+	var industry models.Industry
+	var err error
+
+	switch {
+	case id > 0:
+		industry, err = s.RepositoryIndustry.FindById(ctx, tx, id)
+	case strings.TrimSpace(name) != "":
+		industry, err = s.RepositoryIndustry.FindByName(ctx, tx, servicesIndustry.NormalizeName(name))
+	default:
+		return models.Industry{}
+	}
+
+	if err == sql.ErrNoRows {
+		panic(exceptions.NewBadRequestError("that industry is not on the industry list"))
+	}
+	helpers.PanicIfError(err)
+
+	if industry.Status != models.StatusActive && industry.Id != currentId {
+		panic(exceptions.NewBadRequestError("\"" + industry.Name + "\" is inactive; choose another industry"))
+	}
+
+	return industry
+}
+
 // assertCodeFree rejects a code already used by a different customer, so the caller
 // gets a readable message rather than a unique-constraint violation.
 func (s *ServiceCustomerImpl) assertCodeFree(ctx context.Context, tx *sql.Tx, code string, allowedId int) {
@@ -273,7 +341,7 @@ func (s *ServiceCustomerImpl) assertCodeFree(ctx context.Context, tx *sql.Tx, co
 
 func customerToResponse(c models.Customer) webCustomer.CustomerResponse {
 	return webCustomer.CustomerResponse{
-		Id: c.Id, Code: c.Code, Name: c.Name, Industry: c.Industry,
+		Id: c.Id, Code: c.Code, Name: c.Name, IndustryId: c.IndustryId, Industry: c.Industry,
 		Status: c.Status, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}
 }

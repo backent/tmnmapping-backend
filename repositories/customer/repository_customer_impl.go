@@ -14,17 +14,27 @@ func NewRepositoryCustomerImpl() RepositoryCustomerInterface {
 	return &RepositoryCustomerImpl{}
 }
 
-const customerColumns = "id, code, name, industry, status, created_at, updated_at"
+// A customer is read with its industry's name (2026-11-27: industries are a list,
+// and customers.industry_id points into it).
+const customerColumns = "c.id, c.code, c.name, COALESCE(c.industry_id, 0), COALESCE(i.name, ''), c.status, c.created_at, c.updated_at"
 
-var customerAllowedOrderBy = map[string]bool{
-	"id": true, "code": true, "name": true, "industry": true,
-	"status": true, "created_at": true, "updated_at": true,
+var customerFrom = " FROM " + models.CustomerTable + " c LEFT JOIN " + models.IndustryTable + " i ON i.id = c.industry_id"
+
+const customerSearch = " WHERE c.code ILIKE $1 OR c.name ILIKE $1 OR i.name ILIKE $1"
+
+// customerOrderColumns maps each sortable field to its column. "industry" sorts by the
+// industry's name.
+var customerOrderColumns = map[string]string{
+	"id": "c.id", "code": "c.code", "name": "c.name", "industry": "i.name",
+	"status": "c.status", "created_at": "c.created_at", "updated_at": "c.updated_at",
 }
 
 func customerSafeOrder(orderBy, orderDirection string) (string, string) {
-	if !customerAllowedOrderBy[orderBy] {
-		orderBy = "created_at"
+	column, ok := customerOrderColumns[orderBy]
+	if !ok {
+		column = "c.created_at"
 	}
+	orderBy = column
 	if orderDirection != "ASC" && orderDirection != "DESC" {
 		orderDirection = "DESC"
 	}
@@ -34,7 +44,7 @@ func customerSafeOrder(orderBy, orderDirection string) (string, string) {
 
 func scanCustomer(rows *sql.Rows) (models.Customer, error) {
 	var n models.NullAbleCustomer
-	if err := rows.Scan(&n.Id, &n.Code, &n.Name, &n.Industry, &n.Status, &n.CreatedAt, &n.UpdatedAt); err != nil {
+	if err := rows.Scan(&n.Id, &n.Code, &n.Name, &n.IndustryId, &n.Industry, &n.Status, &n.CreatedAt, &n.UpdatedAt); err != nil {
 		return models.Customer{}, err
 	}
 
@@ -43,8 +53,8 @@ func scanCustomer(rows *sql.Rows) (models.Customer, error) {
 
 func (r *RepositoryCustomerImpl) Create(ctx context.Context, tx *sql.Tx, customer models.Customer) (models.Customer, error) {
 	SQL := "INSERT INTO " + models.CustomerTable +
-		" (code, name, industry, status) VALUES ($1, $2, $3, $4) RETURNING id, created_at, updated_at"
-	err := tx.QueryRowContext(ctx, SQL, customer.Code, customer.Name, customer.Industry, customer.Status).
+		" (code, name, industry_id, status) VALUES ($1, $2, $3, $4) RETURNING id, created_at, updated_at"
+	err := tx.QueryRowContext(ctx, SQL, customer.Code, customer.Name, nullIfZero(customer.IndustryId), customer.Status).
 		Scan(&customer.Id, &customer.CreatedAt, &customer.UpdatedAt)
 
 	return customer, err
@@ -57,13 +67,12 @@ func (r *RepositoryCustomerImpl) FindAll(ctx context.Context, tx *sql.Tx, take i
 	var err error
 
 	if search != "" {
-		SQL := "SELECT " + customerColumns + " FROM " + models.CustomerTable +
-			" WHERE code ILIKE $1 OR name ILIKE $1 OR industry ILIKE $1" +
-			" ORDER BY " + orderBy + " " + orderDirection + ", name ASC LIMIT $2 OFFSET $3"
+		SQL := "SELECT " + customerColumns + customerFrom + customerSearch +
+			" ORDER BY " + orderBy + " " + orderDirection + ", c.name ASC LIMIT $2 OFFSET $3"
 		rows, err = tx.QueryContext(ctx, SQL, "%"+search+"%", take, skip)
 	} else {
-		SQL := "SELECT " + customerColumns + " FROM " + models.CustomerTable +
-			" ORDER BY " + orderBy + " " + orderDirection + ", name ASC LIMIT $1 OFFSET $2"
+		SQL := "SELECT " + customerColumns + customerFrom +
+			" ORDER BY " + orderBy + " " + orderDirection + ", c.name ASC LIMIT $1 OFFSET $2"
 		rows, err = tx.QueryContext(ctx, SQL, take, skip)
 	}
 	if err != nil {
@@ -88,8 +97,7 @@ func (r *RepositoryCustomerImpl) CountAll(ctx context.Context, tx *sql.Tx, searc
 	var err error
 
 	if search != "" {
-		SQL := "SELECT COUNT(*) FROM " + models.CustomerTable +
-			" WHERE code ILIKE $1 OR name ILIKE $1 OR industry ILIKE $1"
+		SQL := "SELECT COUNT(*)" + customerFrom + customerSearch
 		err = tx.QueryRowContext(ctx, SQL, "%"+search+"%").Scan(&total)
 	} else {
 		err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+models.CustomerTable).Scan(&total)
@@ -99,15 +107,15 @@ func (r *RepositoryCustomerImpl) CountAll(ctx context.Context, tx *sql.Tx, searc
 }
 
 func (r *RepositoryCustomerImpl) FindById(ctx context.Context, tx *sql.Tx, id int) (models.Customer, error) {
-	return r.findOne(ctx, tx, "id = $1", id)
+	return r.findOne(ctx, tx, "c.id = $1", id)
 }
 
 func (r *RepositoryCustomerImpl) FindByCode(ctx context.Context, tx *sql.Tx, code string) (models.Customer, error) {
-	return r.findOne(ctx, tx, "code = $1", code)
+	return r.findOne(ctx, tx, "c.code = $1", code)
 }
 
 func (r *RepositoryCustomerImpl) findOne(ctx context.Context, tx *sql.Tx, where string, arg interface{}) (models.Customer, error) {
-	SQL := "SELECT " + customerColumns + " FROM " + models.CustomerTable + " WHERE " + where
+	SQL := "SELECT " + customerColumns + customerFrom + " WHERE " + where
 	rows, err := tx.QueryContext(ctx, SQL, arg)
 	if err != nil {
 		return models.Customer{}, err
@@ -123,8 +131,8 @@ func (r *RepositoryCustomerImpl) findOne(ctx context.Context, tx *sql.Tx, where 
 
 func (r *RepositoryCustomerImpl) Update(ctx context.Context, tx *sql.Tx, customer models.Customer) (models.Customer, error) {
 	SQL := "UPDATE " + models.CustomerTable +
-		" SET code = $1, name = $2, industry = $3, status = $4, updated_at = $5 WHERE id = $6 RETURNING updated_at"
-	err := tx.QueryRowContext(ctx, SQL, customer.Code, customer.Name, customer.Industry,
+		" SET code = $1, name = $2, industry_id = $3, status = $4, updated_at = $5 WHERE id = $6 RETURNING updated_at"
+	err := tx.QueryRowContext(ctx, SQL, customer.Code, customer.Name, nullIfZero(customer.IndustryId),
 		customer.Status, time.Now(), customer.Id).Scan(&customer.UpdatedAt)
 
 	return customer, err
@@ -144,4 +152,12 @@ func (r *RepositoryCustomerImpl) CountBrands(ctx context.Context, tx *sql.Tx, cu
 		"SELECT COUNT(*) FROM "+models.BrandTable+" WHERE customer_id = $1", customerId).Scan(&total)
 
 	return total, err
+}
+
+func nullIfZero(value int) interface{} {
+	if value == 0 {
+		return nil
+	}
+
+	return value
 }

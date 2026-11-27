@@ -16,7 +16,7 @@ var TemplateColumns = []spreadsheets.SheetColumn{
 	},
 	{
 		Key: "industry", Header: "Industry", Required: false, Example: "Food & Beverage",
-		Note: "Optional. Free text, used for reporting only.",
+		Note: "Optional. A name from the industry list (Customers > Industries), in any case. A name not on the list is refused.",
 	},
 	{
 		Key: "status", Header: "Status", Required: false, Example: "active",

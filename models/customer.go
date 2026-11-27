@@ -10,20 +10,25 @@ type Customer struct {
 	Id        int    `json:"id"`
 	Code      string `json:"code"`
 	Name      string `json:"name"`
-	Industry  string `json:"industry"`
 	Status    string `json:"status"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
+
+	// IndustryId points at the industries list (2026-11-27); 0 is none. Industry is
+	// that industry's name, read with it.
+	IndustryId int    `json:"industry_id"`
+	Industry   string `json:"industry"`
 }
 
 type NullAbleCustomer struct {
-	Id        sql.NullInt64
-	Code      sql.NullString
-	Name      sql.NullString
-	Industry  sql.NullString
-	Status    sql.NullString
-	CreatedAt sql.NullString
-	UpdatedAt sql.NullString
+	Id         sql.NullInt64
+	Code       sql.NullString
+	Name       sql.NullString
+	IndustryId sql.NullInt64
+	Industry   sql.NullString
+	Status     sql.NullString
+	CreatedAt  sql.NullString
+	UpdatedAt  sql.NullString
 }
 
 var CustomerTable string = "customers"
@@ -48,12 +53,13 @@ func IsValidMasterDataStatus(status string) bool {
 
 func NullAbleCustomerToCustomer(n NullAbleCustomer) Customer {
 	return Customer{
-		Id:        int(n.Id.Int64),
-		Code:      n.Code.String,
-		Name:      n.Name.String,
-		Industry:  n.Industry.String,
-		Status:    n.Status.String,
-		CreatedAt: n.CreatedAt.String,
-		UpdatedAt: n.UpdatedAt.String,
+		Id:         int(n.Id.Int64),
+		Code:       n.Code.String,
+		Name:       n.Name.String,
+		IndustryId: int(n.IndustryId.Int64),
+		Industry:   n.Industry.String,
+		Status:     n.Status.String,
+		CreatedAt:  n.CreatedAt.String,
+		UpdatedAt:  n.UpdatedAt.String,
 	}
 }
