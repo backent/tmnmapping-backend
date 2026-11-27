@@ -121,8 +121,8 @@ func (s *ServiceQuotationImpl) assertCanCreateFor(ctx context.Context, tx *sql.T
 // exists for: a seller may only quote a customer+brand they are the PIC for.
 //
 // It returns the customer, whose payment terms a new quotation starts from.
-func (s *ServiceQuotationImpl) assertCustomerAndBrand(ctx context.Context, tx *sql.Tx, customerId, brandId, ownerId int, actor Actor) models.Customer {
-	customer, err := s.RepositoryCustomer.FindById(ctx, tx, customerId)
+func (s *ServiceQuotationImpl) assertCustomerAndBrand(ctx context.Context, tx *sql.Tx, customerId, brandId, ownerId int, actor Actor) models.Brand {
+	_, err := s.RepositoryCustomer.FindById(ctx, tx, customerId)
 	if err == sql.ErrNoRows {
 		panic(exceptions.NewBadRequestError("customer not found"))
 	}
@@ -159,16 +159,17 @@ func (s *ServiceQuotationImpl) assertCustomerAndBrand(ctx context.Context, tx *s
 		panic(exceptions.NewForbidden("that customer and brand are assigned to a different sales owner"))
 	}
 
-	return customer
+	return brand
 }
 
 // initialPaymentTerms is what a new quotation stores when the seller sent none: the
-// customer's terms, or the template wording when the customer has none (2026-11-27).
-func initialPaymentTerms(sent string, customer models.Customer) string {
+// brand's terms, or the template wording when the brand has none (2026-11-27; the
+// terms were on the customer at first).
+func initialPaymentTerms(sent string, brand models.Brand) string {
 	if terms := NormalizePaymentTerms(sent); terms != "" {
 		return terms
 	}
-	if terms := NormalizePaymentTerms(customer.PaymentTerms); terms != "" {
+	if terms := NormalizePaymentTerms(brand.PaymentTerms); terms != "" {
 		return terms
 	}
 
@@ -503,7 +504,8 @@ func toResponse(q models.Quotation, approvals []models.QuotationApproval) webQuo
 		Status:               q.Status,
 		ApprovalTrack:        approvalTrackOf(q),
 		IsEditable:           q.Status == StatusDraft || q.Status == StatusReturned,
-		RequiredApproverName: q.RequiredApproverName, Version: q.Version,
+		RequiredApproverName: q.RequiredApproverName, RequiredApproverJobTitle: q.RequiredApproverJobTitle,
+		Version: q.Version,
 		Pricing: webQuotation.PricingResponse{
 			PlacementGross: q.PlacementGross, PlacementDiscountAmount: q.PlacementDiscountAmount,
 			PlacementNet: q.PlacementNet, BonusGross: q.BonusGross, BonusNet: q.BonusNet,

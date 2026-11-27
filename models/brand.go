@@ -22,6 +22,11 @@ type Brand struct {
 	ContactPhone string `json:"contact_phone"`
 	ContactEmail string `json:"contact_email"`
 
+	// PaymentTerms is this brand's "Terms Of Payment", one term per line (2026-11-27,
+	// moved here from the customer). Empty means the template wording. A new quotation
+	// for the brand starts from it and keeps its own copy.
+	PaymentTerms string `json:"payment_terms"`
+
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
 }
@@ -39,6 +44,7 @@ type NullAbleBrand struct {
 	JobTitle     sql.NullString
 	ContactPhone sql.NullString
 	ContactEmail sql.NullString
+	PaymentTerms sql.NullString
 	CreatedAt    sql.NullString
 	UpdatedAt    sql.NullString
 }
@@ -59,6 +65,7 @@ func NullAbleBrandToBrand(n NullAbleBrand) Brand {
 		JobTitle:     n.JobTitle.String,
 		ContactPhone: n.ContactPhone.String,
 		ContactEmail: n.ContactEmail.String,
+		PaymentTerms: n.PaymentTerms.String,
 		CreatedAt:    n.CreatedAt.String,
 		UpdatedAt:    n.UpdatedAt.String,
 	}

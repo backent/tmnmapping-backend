@@ -238,7 +238,10 @@ type QuotationResponse struct {
 	ApprovalTrack        string `json:"approval_track"`
 	IsEditable           bool   `json:"is_editable"`
 	RequiredApproverName string `json:"required_approver_name"`
-	Version              int    `json:"version"`
+	// RequiredApproverJobTitle is the waiting approver's job title (2026-11-27): the
+	// document prints their name and title before they approve.
+	RequiredApproverJobTitle string `json:"required_approver_job_title"`
+	Version                  int    `json:"version"`
 
 	Pricing    PricingResponse     `json:"pricing"`
 	Selections []SelectionResponse `json:"selections"`

@@ -43,6 +43,7 @@ func (s *ServiceBrandImpl) Create(ctx context.Context, request webBrand.CreateBr
 		Category: request.Category, Status: request.Status,
 		AttentionTo: request.AttentionTo, JobTitle: request.JobTitle,
 		ContactPhone: request.ContactPhone, ContactEmail: request.ContactEmail,
+		PaymentTerms: helpers.NormalizePaymentTerms(request.PaymentTerms),
 	})
 	helpers.PanicIfError(err)
 
@@ -101,6 +102,7 @@ func (s *ServiceBrandImpl) Update(ctx context.Context, request webBrand.UpdateBr
 	existing.JobTitle = request.JobTitle
 	existing.ContactPhone = request.ContactPhone
 	existing.ContactEmail = request.ContactEmail
+	existing.PaymentTerms = helpers.NormalizePaymentTerms(request.PaymentTerms)
 
 	_, err = s.RepositoryBrandInterface.Update(ctx, tx, existing)
 	helpers.PanicIfError(err)
@@ -257,6 +259,9 @@ func (s *ServiceBrandImpl) Import(ctx context.Context, fileBytes []byte, fileTyp
 		if err == nil {
 			item.existing = true
 			item.id = existing.Id
+			// The template has no payment terms column, so an upload never changes
+			// them (2026-11-27): an update writes back what the brand has.
+			item.brand.PaymentTerms = existing.PaymentTerms
 		} else if err != sql.ErrNoRows {
 			helpers.PanicIfError(err)
 		}
@@ -323,6 +328,7 @@ func brandToResponse(b models.Brand) webBrand.BrandResponse {
 		CustomerName: b.CustomerName, Name: b.Name, Category: b.Category, Status: b.Status,
 		AttentionTo: b.AttentionTo, JobTitle: b.JobTitle,
 		ContactPhone: b.ContactPhone, ContactEmail: b.ContactEmail,
-		CreatedAt: b.CreatedAt, UpdatedAt: b.UpdatedAt,
+		PaymentTerms: b.PaymentTerms,
+		CreatedAt:    b.CreatedAt, UpdatedAt: b.UpdatedAt,
 	}
 }
