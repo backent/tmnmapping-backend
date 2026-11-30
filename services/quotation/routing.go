@@ -110,16 +110,19 @@ func envFloat(key string, fallback float64) float64 {
 	return value
 }
 
-// GetDiscountBand classifies a CUSTOMER discount.
+// GetDiscountBand classifies the discount a quotation routes on.
 //
-// Not the effective discount. On the real quotation template the effective rate is
-// 70.44% while the customer discount is 65%, and they fall in different bands -- the
-// spec is explicit that only the customer discount routes.
-func (t Thresholds) GetDiscountBand(customerDiscount float64) string {
+// Since 2026-11-30 that is the discount across the whole deal, Bonus included
+// (PricingSummary.ApprovalDiscount), decided with the user: every Placement line has
+// its own discount, and the free Bonus counts as discount too. Until then it was the
+// one customer discount the seller typed, and the effective rate was analytics only.
+// On the real quotation template the two read 70.44% and 65%; the template flags
+// 70.44% for approval, which is what routes now. The thresholds did not change.
+func (t Thresholds) GetDiscountBand(discount float64) string {
 	switch {
-	case customerDiscount <= t.Standard:
+	case discount <= t.Standard:
 		return BandStandard
-	case customerDiscount < t.Executive:
+	case discount < t.Executive:
 		return BandElevated
 	default:
 		return BandExecutive
@@ -186,8 +189,8 @@ type Route struct {
 //
 // Three rules, in order:
 //
-//  1. The owner's role picks the track (TrackForOwnerRole), the customer discount
-//     picks a band, and the two pick a role (RoleForTrack).
+//  1. The owner's role picks the track (TrackForOwnerRole), the approval discount
+//     (the whole deal's, Bonus included, since 2026-11-30) picks a band, and the two pick a role (RoleForTrack).
 //  2. No self-approval. If the resolved approver is the quotation's own commercial
 //     owner, it escalates one level -- Head of Sales to Head of Business Control,
 //     Head of Business Control to CEO. The spec names this explicitly: "Ayu must
@@ -196,17 +199,17 @@ type Route struct {
 //     the CEO and the CEO is the owner, there is nobody above: the route is
 //     AutoApproved, with the owner as approver. It used to be refused.
 func ResolveApprovalRoute(
-	customerDiscount float64,
+	discount float64,
 	ownerUserId int,
 	ownerRole string,
 	thresholds Thresholds,
 	directory ApproverDirectory,
 ) (Route, error) {
-	if customerDiscount < 0 || customerDiscount > 100 {
+	if discount < 0 || discount > 100 {
 		return Route{}, ErrDiscountRange
 	}
 
-	band := thresholds.GetDiscountBand(customerDiscount)
+	band := thresholds.GetDiscountBand(discount)
 	track := TrackForOwnerRole(ownerRole)
 	role := RoleForTrack(band, track)
 	escalatedFrom := ""

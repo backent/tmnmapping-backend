@@ -64,8 +64,9 @@ func draftQuotation(id, ownerId int) models.Quotation {
 	return models.Quotation{
 		Id: id, QuoteNumber: "001/XI/2026/QT", SalesUserId: ownerId, CreatedByUserId: ownerId,
 		Status: service.StatusDraft, Discount: 50, TaxRate: service.DefaultTaxRate, Version: 1,
+		// One placement line and no bonus, so the line's discount is the quotation's.
 		Selections: []models.QuotationSelection{{
-			Kind: models.SelectionKindPlacement, Mode: models.SelectionModeBuilding, Weeks: 4,
+			Kind: models.SelectionKindPlacement, Mode: models.SelectionModeBuilding, Weeks: 4, Discount: 50,
 			Items: []models.QuotationSelectionItem{{BuildingId: 1}},
 		}},
 	}

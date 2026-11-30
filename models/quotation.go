@@ -54,6 +54,10 @@ type Quotation struct {
 	CampaignYear int    `json:"campaign_year"`
 	ValidUntil   string `json:"valid_until"`
 
+	// Discount is the figure that routes approval. Since 2026-11-30 it is the discount
+	// across the whole deal, Bonus included -- (total gross − total nett) / total gross,
+	// to two decimals -- worked out from the lines, each of which carries its own
+	// discount. Before, it was the one customer discount the seller typed.
 	Discount float64 `json:"discount"`
 	TaxRate  float64 `json:"tax_rate"`
 
@@ -132,7 +136,14 @@ type QuotationSelection struct {
 	// selection priced before 2026-11-15.
 	SpotsBase int `json:"spots_base"`
 
-	GrossPrice  int64 `json:"gross_price"`
+	GrossPrice int64 `json:"gross_price"`
+	// Discount is this line's discount in percent (2026-11-30; the quotation held one
+	// discount before). DiscountAmount and NetPrice are what it works out to. A Bonus
+	// line is free: 100%, nett 0.
+	Discount       float64 `json:"discount"`
+	DiscountAmount int64   `json:"discount_amount"`
+	NetPrice       int64   `json:"net_price"`
+
 	Traffic     int64 `json:"traffic"`
 	Impressions int64 `json:"impressions"`
 	ScreenCount int   `json:"screen_count"`

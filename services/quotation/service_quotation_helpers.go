@@ -180,14 +180,13 @@ func initialPaymentTerms(sent string, brand models.Brand) string {
 // Selections
 // ---------------------------------------------------------------------------
 
-func (s *ServiceQuotationImpl) applySelections(ctx context.Context, tx *sql.Tx, quotationId int, placement, bonus webQuotation.SelectionLines) {
-	helpers.PanicIfError(s.RepositoryQuotationInterface.ReplaceSelections(ctx, tx, quotationId,
-		s.buildLines(ctx, tx, placement, bonus)))
-}
-
 // buildLines resolves both sides into priced lines: Placement first, then Bonus, each
-// side in the order the client sent it, numbered from 0 (2026-11-27).
-func (s *ServiceQuotationImpl) buildLines(ctx context.Context, tx *sql.Tx, placement, bonus webQuotation.SelectionLines) []models.QuotationSelection {
+// side in the order the client sent it, numbered from 0 (2026-11-27). Every line
+// carries its own discount (2026-11-30); fallbackDiscount is the one a line that sends
+// none takes, which is what a page still open from before sends.
+func (s *ServiceQuotationImpl) buildLines(
+	ctx context.Context, tx *sql.Tx, placement, bonus webQuotation.SelectionLines, fallbackDiscount float64,
+) []models.QuotationSelection {
 	lines := []models.QuotationSelection{}
 	for _, side := range []struct {
 		kind  string
@@ -205,6 +204,11 @@ func (s *ServiceQuotationImpl) buildLines(ctx context.Context, tx *sql.Tx, place
 		for position, request := range side.lines {
 			line := s.buildSelection(ctx, tx, side.kind, request)
 			line.Position = position
+			line.Discount = fallbackDiscount
+			if request.Discount != nil {
+				line.Discount = *request.Discount
+			}
+			applyLineDiscount(&line)
 			lines = append(lines, line)
 		}
 	}
@@ -212,23 +216,55 @@ func (s *ServiceQuotationImpl) buildLines(ctx context.Context, tx *sql.Tx, place
 	return lines
 }
 
-// pricingInputFor adds up each side's lines: a side's gross is the sum of its lines'
-// grosses, each already priced on its own campaign values. The customer discount then
-// applies to the Placement total, exactly as it did to the single Placement selection.
+// applyLineDiscount works out what a line's discount comes to (2026-11-30). A Placement
+// line is discounted by its own percentage; a Bonus line is free, so it is stored at
+// 100% with all of its gross discounted.
+func applyLineDiscount(line *models.QuotationSelection) {
+	if line.Kind == models.SelectionKindBonus {
+		line.Discount = 100
+		line.DiscountAmount = line.GrossPrice
+		line.NetPrice = 0
+
+		return
+	}
+
+	amount, net, err := LineDiscount(line.GrossPrice, line.Discount)
+	if err != nil {
+		panic(exceptions.NewBadRequestError(err.Error()))
+	}
+	line.DiscountAmount = amount
+	line.NetPrice = net
+}
+
+// pricingInputFor hands every line to the pricing: each already priced on its own
+// campaign values, each Placement line with its own discount (2026-11-30).
 //
 // Lines that share a building are each counted in full: a package is a product with
 // its own price and audience, so two packages are two sales (decided 2026-11-27).
-func pricingInputFor(lines []models.QuotationSelection, discount, taxRate float64) PricingInput {
-	input := PricingInput{Discount: discount, TaxRate: taxRate}
+func pricingInputFor(lines []models.QuotationSelection, taxRate float64) PricingInput {
+	input := PricingInput{TaxRate: taxRate}
 	for _, line := range lines {
+		priced := LinePricing{Gross: line.GrossPrice, Discount: line.Discount}
 		if line.Kind == models.SelectionKindPlacement {
-			input.Placement.Gross += line.GrossPrice
+			input.Placement = append(input.Placement, priced)
 		} else {
-			input.Bonus.Gross += line.GrossPrice
+			input.Bonus = append(input.Bonus, priced)
 		}
 	}
 
 	return input
+}
+
+// approvalDiscountOf is the discount a quotation with these lines stores and routes on:
+// the whole deal's, Bonus included (2026-11-30). A draft stores it too, so the list
+// shows the band it would go to.
+func approvalDiscountOf(lines []models.QuotationSelection) float64 {
+	summary, err := CalculatePricing(pricingInputFor(lines, 0))
+	if err != nil {
+		panic(exceptions.NewBadRequestError(err.Error()))
+	}
+
+	return summary.ApprovalDiscount
 }
 
 // buildSelection resolves a client's choice into a priced selection.
@@ -372,6 +408,9 @@ func (s *ServiceQuotationImpl) repriceSelection(ctx context.Context, tx *sql.Tx,
 
 	repriced := s.buildSelection(ctx, tx, selection.Kind, request)
 	repriced.Position = selection.Position
+	// The discount is the seller's, kept; what it comes to follows the new gross.
+	repriced.Discount = selection.Discount
+	applyLineDiscount(&repriced)
 
 	return repriced
 }
@@ -462,6 +501,7 @@ func toSelectionResponse(s models.QuotationSelection) webQuotation.SelectionResp
 		Kind: s.Kind, Position: s.Position, Mode: s.Mode, SalesPackageId: s.SalesPackageId,
 		SalesPackageName: s.SalesPackageName, TvcDurationSeconds: s.TvcDurationSeconds,
 		Weeks: s.Weeks, Spots: s.Spots, SpotsBase: s.SpotsBase, GrossPricePerWeek: perWeek, GrossPrice: s.GrossPrice,
+		Discount: s.Discount, DiscountAmount: s.DiscountAmount, NetPrice: s.NetPrice,
 		DurationMultiplier: durationMultiplier, SpotsMultiplier: spotsMultiplier,
 		Traffic: s.Traffic, Impressions: s.Impressions, ScreenCount: s.ScreenCount,
 		Items: items,

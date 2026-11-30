@@ -244,15 +244,15 @@ func (r *RepositoryQuotationImpl) UpdatePricingAndStatus(ctx context.Context, tx
 		bonus_gross = $8, bonus_net = $9, total_gross = $10, total_net = $11,
 		effective_discount_amount = $12, effective_discount_rate = $13,
 		tax = $14, total_including_tax = $15, approved_at = $16, updated_at = $17,
-		approval_track = $18
-		WHERE id = $19`
+		approval_track = $18, discount = $19
+		WHERE id = $20`
 	_, err := tx.ExecContext(ctx, SQL,
 		nullIfZero(q.RateCardVersionId), q.Status, nullIfZero(q.RequiredApproverUserId), q.Version,
 		q.PlacementGross, q.PlacementDiscountAmount, q.PlacementNet,
 		q.BonusGross, q.BonusNet, q.TotalGross, q.TotalNet,
 		q.EffectiveDiscountAmount, q.EffectiveDiscountRate,
 		q.Tax, q.TotalIncludingTax, nullIfEmpty(q.ApprovedAt), time.Now(),
-		nullIfEmpty(q.ApprovalTrack), q.Id)
+		nullIfEmpty(q.ApprovalTrack), q.Discount, q.Id)
 
 	return err
 }
@@ -276,12 +276,13 @@ func (r *RepositoryQuotationImpl) ReplaceSelections(ctx context.Context, tx *sql
 		var selectionId int
 		SQL := `INSERT INTO ` + models.QuotationSelectionTable + ` (quotation_id, kind, position, mode,
 			sales_package_id, sales_package_name, tvc_duration_seconds, weeks, spots, spots_base,
-			gross_price, traffic, impressions, screen_count)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`
+			gross_price, traffic, impressions, screen_count, discount, discount_amount, net_price)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`
 		err := tx.QueryRowContext(ctx, SQL, quotationId, selection.Kind, selection.Position, selection.Mode,
 			nullIfZero(selection.SalesPackageId), nullIfEmpty(selection.SalesPackageName),
 			selection.TvcDurationSeconds, selection.Weeks, selection.Spots, selection.SpotsBase,
 			selection.GrossPrice, selection.Traffic, selection.Impressions, selection.ScreenCount,
+			selection.Discount, selection.DiscountAmount, selection.NetPrice,
 		).Scan(&selectionId)
 		if err != nil {
 			return err
@@ -297,7 +298,8 @@ func (r *RepositoryQuotationImpl) ReplaceSelections(ctx context.Context, tx *sql
 
 func (r *RepositoryQuotationImpl) FindSelections(ctx context.Context, tx *sql.Tx, quotationId int) ([]models.QuotationSelection, error) {
 	SQL := `SELECT id, quotation_id, kind, position, mode, COALESCE(sales_package_id,0), COALESCE(sales_package_name,''),
-		tvc_duration_seconds, weeks, spots, spots_base, gross_price, traffic, impressions, screen_count
+		tvc_duration_seconds, weeks, spots, spots_base, gross_price, traffic, impressions, screen_count,
+		discount, discount_amount, net_price
 		FROM ` + models.QuotationSelectionTable + ` WHERE quotation_id = $1 ORDER BY kind DESC, position, id`
 
 	rows, err := tx.QueryContext(ctx, SQL, quotationId)
@@ -310,7 +312,8 @@ func (r *RepositoryQuotationImpl) FindSelections(ctx context.Context, tx *sql.Tx
 		var s models.QuotationSelection
 		if err := rows.Scan(&s.Id, &s.QuotationId, &s.Kind, &s.Position, &s.Mode, &s.SalesPackageId,
 			&s.SalesPackageName, &s.TvcDurationSeconds, &s.Weeks, &s.Spots, &s.SpotsBase,
-			&s.GrossPrice, &s.Traffic, &s.Impressions, &s.ScreenCount); err != nil {
+			&s.GrossPrice, &s.Traffic, &s.Impressions, &s.ScreenCount,
+			&s.Discount, &s.DiscountAmount, &s.NetPrice); err != nil {
 			rows.Close()
 			return nil, err
 		}

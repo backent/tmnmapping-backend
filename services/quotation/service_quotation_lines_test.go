@@ -13,8 +13,9 @@ import (
 )
 
 // Several lines per side (2026-11-27): each package is its own line with its own TVC
-// duration, spots and weeks. A side's gross is the sum of its lines, and the customer
-// discount applies to the Placement total.
+// duration, spots and weeks. A side's gross is the sum of its lines. Since 2026-11-30
+// every Placement line has its own discount too, and the quotation routes on the whole
+// deal's discount, Bonus included.
 
 // Two packages that share buildings: each keeps its own price and audience.
 var (
@@ -34,6 +35,13 @@ func packageLine(packageId, weeks, duration, spots, base int) webQuotation.Selec
 		Mode: models.SelectionModePackage, SalesPackageId: packageId,
 		TvcDurationSeconds: duration, Weeks: weeks, Spots: spots, SpotsBase: base,
 	}
+}
+
+// discounted gives a requested line its own discount (2026-11-30).
+func discounted(line webQuotation.SelectionRequest, discount float64) webQuotation.SelectionRequest {
+	line.Discount = &discount
+
+	return line
 }
 
 func salesOwner(d svcDeps) {
@@ -59,7 +67,8 @@ func TestPreviewPricing_AddsUpEveryLineOfASideOnItsOwnCampaignValues(t *testing.
 	}, salesActor(111))
 
 	assert.Equal(t, int64(220_000_000), response.Pricing.PlacementGross, "the sum of both placement lines")
-	assert.Equal(t, int64(110_000_000), response.Pricing.PlacementDiscountAmount, "the discount is on the placement total")
+	assert.Equal(t, int64(110_000_000), response.Pricing.PlacementDiscountAmount,
+		"lines that send no discount take the request's, as a page open from before sends")
 	assert.Equal(t, int64(110_000_000), response.Pricing.PlacementNet)
 	assert.Equal(t, int64(15_000_000), response.Pricing.BonusGross)
 	assert.Equal(t, int64(0), response.Pricing.BonusNet, "bonus is still free")
@@ -221,9 +230,9 @@ func TestSubmit_PricesEachSideAsTheSumOfItsLines(t *testing.T) {
 	q.Discount = 50
 	q.Selections = []models.QuotationSelection{
 		{Kind: models.SelectionKindPlacement, Position: 0, Mode: models.SelectionModePackage,
-			SalesPackageId: paketLokal.Id, TvcDurationSeconds: 15, Weeks: 4, Spots: 90, SpotsBase: 90},
+			SalesPackageId: paketLokal.Id, TvcDurationSeconds: 15, Weeks: 4, Spots: 90, SpotsBase: 90, Discount: 50},
 		{Kind: models.SelectionKindPlacement, Position: 1, Mode: models.SelectionModePackage,
-			SalesPackageId: paketBaru.Id, TvcDurationSeconds: 15, Weeks: 2, Spots: 90, SpotsBase: 90},
+			SalesPackageId: paketBaru.Id, TvcDurationSeconds: 15, Weeks: 2, Spots: 90, SpotsBase: 90, Discount: 50},
 		{Kind: models.SelectionKindBonus, Position: 0, Mode: models.SelectionModePackage,
 			SalesPackageId: paketBaru.Id, TvcDurationSeconds: 15, Weeks: 1, Spots: 90, SpotsBase: 90},
 	}
@@ -233,21 +242,129 @@ func TestSubmit_PricesEachSideAsTheSumOfItsLines(t *testing.T) {
 	d.quotation.On("ReplaceSelections", mock.Anything, mock.Anything, 5,
 		mock.MatchedBy(func(lines []models.QuotationSelection) bool {
 			return len(lines) == 3 &&
-				lines[0].Position == 0 && lines[0].GrossPrice == 100_000_000 &&
-				lines[1].Position == 1 && lines[1].GrossPrice == 30_000_000 &&
-				lines[2].Kind == models.SelectionKindBonus && lines[2].GrossPrice == 15_000_000
+				lines[0].Position == 0 && lines[0].GrossPrice == 100_000_000 && lines[0].NetPrice == 50_000_000 &&
+				lines[1].Position == 1 && lines[1].GrossPrice == 30_000_000 && lines[1].NetPrice == 15_000_000 &&
+				lines[2].Kind == models.SelectionKindBonus && lines[2].GrossPrice == 15_000_000 &&
+				lines[2].Discount == 100 && lines[2].NetPrice == 0
 		})).Return(nil).Once()
 	d.quotation.On("UpdatePricingAndStatus", mock.Anything, mock.Anything,
 		mock.MatchedBy(func(saved models.Quotation) bool {
 			return saved.PlacementGross == 130_000_000 && saved.PlacementDiscountAmount == 65_000_000 &&
 				saved.PlacementNet == 65_000_000 && saved.BonusGross == 15_000_000 &&
 				saved.TotalGross == 145_000_000 && saved.TotalNet == 65_000_000 &&
-				saved.Status == service.StatusPendingManager
+				// 80m off 145m, bonus included: 55.17%, still Head of Sales.
+				saved.Discount == 55.17 && saved.Status == service.StatusPendingManager
 		})).Return(nil).Once()
 	d.quotation.On("CreateVersionSnapshot", mock.Anything, mock.Anything, 5, 1, mock.Anything, 10).Return(nil)
 	d.quotation.On("CreateApproval", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 
 	svc.Submit(context.Background(), 5, salesActor(111))
+
+	d.quotation.AssertExpectations(t)
+	assertMock()
+}
+
+// ---------------------------------------------------------------------------
+// A discount on every Placement line (2026-11-30)
+// ---------------------------------------------------------------------------
+
+// Each Placement line is discounted on its own, the bonus is free whatever it sends,
+// and the approval hint reads the whole deal's discount.
+func TestPreviewPricing_DiscountsEveryPlacementLineOnItsOwn(t *testing.T) {
+	svc, d, assertMock := newQuotationService(t, true)
+	salesOwner(d)
+	packages(d)
+
+	response := svc.PreviewPricing(context.Background(), webQuotation.PricingPreviewRequest{
+		Discount: 10, // ignored: every line sends its own
+		Placement: webQuotation.SelectionLines{
+			discounted(packageLine(paketLokal.Id, 4, 15, 90, 90), 20), // 100m, 20m off
+			discounted(packageLine(paketBaru.Id, 2, 15, 90, 90), 0),   //  30m, an explicit 0 stays 0
+		},
+		Bonus: webQuotation.SelectionLines{
+			discounted(packageLine(paketBaru.Id, 1, 15, 90, 90), 5), // 15m, free whatever it sends
+		},
+	}, salesActor(111))
+
+	if assert.Len(t, response.Sections, 3) {
+		first, second, bonus := response.Sections[0], response.Sections[1], response.Sections[2]
+		assert.Equal(t, []float64{20, 0, 100}, []float64{first.Discount, second.Discount, bonus.Discount})
+		assert.Equal(t, []int64{20_000_000, 0, 15_000_000},
+			[]int64{first.DiscountAmount, second.DiscountAmount, bonus.DiscountAmount})
+		assert.Equal(t, []int64{80_000_000, 30_000_000, 0}, []int64{first.NetPrice, second.NetPrice, bonus.NetPrice})
+	}
+
+	assert.Equal(t, int64(20_000_000), response.Pricing.PlacementDiscountAmount)
+	assert.Equal(t, int64(110_000_000), response.Pricing.PlacementNet)
+	assert.Equal(t, int64(145_000_000), response.Pricing.TotalGross)
+
+	// 35m off 145m: 24.14%, which is what the hint reads its band from.
+	assert.Equal(t, 24.14, response.Approval.Discount)
+	assert.Equal(t, service.BandStandard, response.Approval.Band)
+	assertMock()
+}
+
+// The user's case: A at 20%, B at 80%, a free bonus worth more than both. The lines
+// alone give 60%, Business Control; the whole deal gives 82.86%, the CEO.
+func TestSubmit_RoutesOnTheWholeDealsDiscountBonusIncluded(t *testing.T) {
+	svc, d, assertMock := newQuotationService(t, true)
+	d.pkg.On("FindById", mock.Anything, mock.Anything, 11).
+		Return(models.SalesPackage{Id: 11, Name: "A", PriceIdrPerWeek: 1_000_000}, nil)
+	d.pkg.On("FindById", mock.Anything, mock.Anything, 12).
+		Return(models.SalesPackage{Id: 12, Name: "B", PriceIdrPerWeek: 2_000_000}, nil)
+	d.pkg.On("FindById", mock.Anything, mock.Anything, 13).
+		Return(models.SalesPackage{Id: 13, Name: "C", PriceIdrPerWeek: 4_000_000}, nil)
+
+	line := func(kind string, position, packageId int, discount float64) models.QuotationSelection {
+		return models.QuotationSelection{Kind: kind, Position: position, Mode: models.SelectionModePackage,
+			SalesPackageId: packageId, TvcDurationSeconds: 15, Weeks: 1, Spots: 90, SpotsBase: 90, Discount: discount}
+	}
+	q := draftQuotation(5, 111)
+	q.Selections = []models.QuotationSelection{
+		line(models.SelectionKindPlacement, 0, 11, 20),
+		line(models.SelectionKindPlacement, 1, 12, 80),
+		line(models.SelectionKindBonus, 0, 13, 0),
+	}
+	d.quotation.On("FindById", mock.Anything, mock.Anything, 5).Return(q, nil)
+	d.user.On("FindById", mock.Anything, mock.Anything, 111).Return(models.User{Id: 111, Role: models.RoleSales}, nil)
+	approverDirectory(d)
+
+	d.quotation.On("ReplaceSelections", mock.Anything, mock.Anything, 5, mock.Anything).Return(nil).Once()
+	d.quotation.On("UpdatePricingAndStatus", mock.Anything, mock.Anything,
+		mock.MatchedBy(func(saved models.Quotation) bool {
+			return saved.PlacementNet == 1_200_000 && saved.TotalGross == 7_000_000 &&
+				saved.Discount == 82.86 &&
+				saved.Status == service.StatusPendingCEO && saved.RequiredApproverUserId == 30
+		})).Return(nil).Once()
+	d.quotation.On("CreateVersionSnapshot", mock.Anything, mock.Anything, 5, 1, mock.Anything, 30).Return(nil)
+	d.quotation.On("CreateApproval", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+
+	svc.Submit(context.Background(), 5, salesActor(111))
+
+	d.quotation.AssertExpectations(t)
+	assertMock()
+}
+
+// A saved draft stores the discount it would route on, so the list shows its band.
+func TestUpdate_StoresTheWholeDealsDiscountOnTheDraft(t *testing.T) {
+	svc, d, assertMock := newQuotationService(t, true)
+	packages(d)
+
+	draft := draftQuotation(5, 111)
+	draft.CustomerId, draft.BrandId = 1, 2
+	d.quotation.On("FindById", mock.Anything, mock.Anything, 5).Return(draft, nil)
+	d.quotation.On("UpdateDraft", mock.Anything, mock.Anything,
+		mock.MatchedBy(func(saved models.Quotation) bool {
+			// 100m at 40% and a 15m bonus: 55m off 115m.
+			return saved.Discount == 47.83
+		})).Return(nil).Once()
+	d.quotation.On("ReplaceSelections", mock.Anything, mock.Anything, 5, mock.Anything).Return(nil).Once()
+
+	svc.Update(context.Background(), webQuotation.UpdateQuotationRequest{
+		CustomerId: 1, BrandId: 2,
+		Placement: webQuotation.SelectionLines{discounted(packageLine(paketLokal.Id, 4, 15, 90, 90), 40)},
+		Bonus:     webQuotation.SelectionLines{packageLine(paketBaru.Id, 1, 15, 90, 90)},
+	}, 5, salesActor(111))
 
 	d.quotation.AssertExpectations(t)
 	assertMock()

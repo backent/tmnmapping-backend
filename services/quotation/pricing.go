@@ -172,25 +172,26 @@ func SelectionGross(baseRatePerWeek int64, weeks int, durationSeconds int, spots
 // are whole numbers held in int64; anything beyond this is a data error, not a deal.
 const maxSafeIdr = int64(1) << 53
 
-// SelectionPricing is one side of a quotation — Placement or Bonus — reduced to what
-// the totals need: the gross SelectionGross already worked out.
+// LinePricing is one line of a quotation reduced to what the totals need: the gross
+// SelectionGross already worked out and, on a Placement line, its own discount in
+// percent (2026-11-30; one discount used to cover the whole Placement side).
 //
-// It holds the finished figure rather than the parts, so the campaign multipliers are
+// It holds the finished gross rather than the parts, so the campaign multipliers are
 // applied in exactly one place. Rebuilding a per-week rate here to multiply again is
 // what would double-count them.
-type SelectionPricing struct {
-	Gross int64
+type LinePricing struct {
+	Gross    int64
+	Discount float64
 }
 
 // PricingInput is everything CalculatePricing needs. It deliberately takes no
 // database handle: pricing is a pure function so it can be tested against the real
 // worked example without any infrastructure.
 type PricingInput struct {
-	Placement SelectionPricing
-	Bonus     SelectionPricing
+	Placement []LinePricing
 
-	// Discount is the customer discount in percent, applied to Placement only.
-	Discount float64
+	// Bonus lines are always free; their Discount is ignored.
+	Bonus []LinePricing
 
 	// TaxRate is a fraction, e.g. 0.11. Zero is valid and means no tax.
 	TaxRate float64
@@ -210,54 +211,89 @@ type PricingSummary struct {
 	TotalNet   int64
 
 	// EffectiveDiscountAmount and EffectiveDiscountRate describe the whole deal
-	// including the free Bonus. They are a commercial-risk and analytics metric.
+	// including the free Bonus: (total gross − total nett) / total gross.
 	//
-	// They NEVER determine the approver: routing uses the customer discount. On the
-	// real template these read 1,268,000,000 and 70.44% while the customer discount
-	// is 65%, which is exactly the pair that must not be confused.
+	// Since 2026-11-30 this is also what routes approval, as ApprovalDiscount. Before,
+	// it was analytics only and the one customer discount routed: on the real template
+	// these read 1,268,000,000 and 70.44% while the customer discount was 65%, and
+	// 70.44% is the figure the template flags for approval.
 	EffectiveDiscountAmount int64
 	EffectiveDiscountRate   float64
+
+	// ApprovalDiscount is EffectiveDiscountRate to two decimals: what the quotation
+	// stores as its discount, shows, and routes on, so the band read off the shown
+	// figure is always the band it went to.
+	ApprovalDiscount float64
 
 	Tax               int64
 	TotalIncludingTax int64
 }
 
-// CalculatePricing reproduces the model verified against the real quotation:
+// LineDiscount is what one Placement line's discount works out to:
 //
-//	placement_gross = rate_per_week * weeks
-//	placement_net   = gross - round(gross * discount%)
+//	discount_amount = round(gross × discount%)
+//	net             = gross − discount_amount
+//
+// Each line is rounded on its own, so the side's totals are the sum of what every line
+// prints.
+func LineDiscount(gross int64, discount float64) (amount int64, net int64, err error) {
+	if discount < 0 || discount > 100 || math.IsNaN(discount) {
+		return 0, 0, ErrDiscountRange
+	}
+	if gross < 0 || gross > maxSafeIdr {
+		return 0, 0, ErrAmountRange
+	}
+
+	amount = roundHalfUp(float64(gross) * (discount / 100))
+
+	return amount, gross - amount, nil
+}
+
+// ApprovalDiscountOf rounds an effective rate to the two decimals a quotation stores.
+func ApprovalDiscountOf(effectiveRate float64) float64 {
+	return math.Round(effectiveRate*100) / 100
+}
+
+// CalculatePricing reproduces the model verified against the real quotation, with a
+// discount on every Placement line (2026-11-30):
+//
+//	line_net        = line_gross - round(line_gross * line_discount%)
+//	placement_net   = sum of the Placement lines' nett
 //	bonus_net       = 0                      // Bonus is always free
 //	total_gross     = placement + bonus       // bonus still counts toward gross
 //	total_net       = placement_net           // ... but contributes nothing to nett
+//	approval        = (total_gross - total_net) / total_gross
 //	tax             = round(total_net * rate) // on NETT, not gross
 func CalculatePricing(input PricingInput) (PricingSummary, error) {
-	if input.Discount < 0 || input.Discount > 100 || math.IsNaN(input.Discount) {
-		return PricingSummary{}, ErrDiscountRange
-	}
 	if input.TaxRate < 0 || input.TaxRate > 1 || math.IsNaN(input.TaxRate) {
 		return PricingSummary{}, ErrTaxRateRange
 	}
 
-	placementGross := input.Placement.Gross
-	bonusGross := input.Bonus.Gross
-
-	placementDiscount := roundHalfUp(float64(placementGross) * (input.Discount / 100))
-	placementNet := placementGross - placementDiscount
-
-	summary := PricingSummary{
-		PlacementGross:          placementGross,
-		PlacementDiscountAmount: placementDiscount,
-		PlacementNet:            placementNet,
-		BonusGross:              bonusGross,
-		BonusNet:                0,
-		TotalGross:              placementGross + bonusGross,
-		TotalNet:                placementNet,
+	summary := PricingSummary{}
+	for _, line := range input.Placement {
+		amount, net, err := LineDiscount(line.Gross, line.Discount)
+		if err != nil {
+			return PricingSummary{}, err
+		}
+		summary.PlacementGross += line.Gross
+		summary.PlacementDiscountAmount += amount
+		summary.PlacementNet += net
 	}
+	for _, line := range input.Bonus {
+		if line.Gross < 0 || line.Gross > maxSafeIdr {
+			return PricingSummary{}, ErrAmountRange
+		}
+		summary.BonusGross += line.Gross
+	}
+
+	summary.TotalGross = summary.PlacementGross + summary.BonusGross
+	summary.TotalNet = summary.PlacementNet
 
 	summary.EffectiveDiscountAmount = summary.TotalGross - summary.TotalNet
 	if summary.TotalGross > 0 {
 		summary.EffectiveDiscountRate = float64(summary.EffectiveDiscountAmount) / float64(summary.TotalGross) * 100
 	}
+	summary.ApprovalDiscount = ApprovalDiscountOf(summary.EffectiveDiscountRate)
 
 	summary.Tax = roundHalfUp(float64(summary.TotalNet) * input.TaxRate)
 	summary.TotalIncludingTax = summary.TotalNet + summary.Tax

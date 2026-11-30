@@ -91,22 +91,20 @@ func TestResolveApprovalRoute_RoutesByBand(t *testing.T) {
 	}
 }
 
-// The real quotation carries a 65% customer discount and a 70.44% effective rate.
-// Routing must use 65% and go to Head of Sales -- the effective figure is analytics.
-func TestResolveApprovalRoute_UsesTheCustomerDiscountNotTheEffectiveOne(t *testing.T) {
+// The real quotation carries 65% on its placement line and 70.44% across the whole
+// deal once the free bonus counts. Since 2026-11-30 the whole deal's figure routes
+// (the service hands ResolveApprovalRoute PricingSummary.ApprovalDiscount), which is
+// also what the template flags; on the line's 65% it would have gone to Head of Sales.
+func TestResolveApprovalRoute_TheTemplatesTwoFiguresRouteDifferently(t *testing.T) {
 	th := quotation.DefaultThresholds()
 
-	onCustomerDiscount, err := quotation.ResolveApprovalRoute(65, 999, models.RoleSales, th, fullDirectory())
+	onLineDiscount, err := quotation.ResolveApprovalRoute(65, 999, models.RoleSales, th, fullDirectory())
 	require.NoError(t, err)
-	assert.Equal(t, models.RoleHeadOfSales, onCustomerDiscount.ApproverRole)
+	assert.Equal(t, models.RoleHeadOfSales, onLineDiscount.ApproverRole)
 
-	// Had it routed on the effective 70.44%, it would have gone to the CEO instead
-	// (Business Control before the CEO threshold moved to 70% on 2026-11-11).
-	onEffective, err := quotation.ResolveApprovalRoute(70.44, 999, models.RoleSales, th, fullDirectory())
+	onWholeDeal, err := quotation.ResolveApprovalRoute(70.44, 999, models.RoleSales, th, fullDirectory())
 	require.NoError(t, err)
-	assert.Equal(t, models.RoleCEO, onEffective.ApproverRole)
-	assert.NotEqual(t, onCustomerDiscount.ApproverRole, onEffective.ApproverRole,
-		"the two figures route differently, which is why only one of them may be used")
+	assert.Equal(t, models.RoleCEO, onWholeDeal.ApproverRole)
 }
 
 // Owners outside sales skip Head of Sales (2026-11-15): Business Control below the
