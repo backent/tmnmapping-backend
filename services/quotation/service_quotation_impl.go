@@ -246,6 +246,8 @@ func (s *ServiceQuotationImpl) Create(ctx context.Context, request webQuotation.
 	// brand's own terms, then the template's (2026-11-27).
 	paymentTerms := initialPaymentTerms(request.PaymentTerms, brand)
 
+	lines := s.buildLines(ctx, tx, request.Placement, request.Bonus, request.Discount)
+
 	created, err := s.RepositoryQuotationInterface.Create(ctx, tx, models.Quotation{
 		QuoteNumber:     number,
 		SalesUserId:     ownerId,
@@ -258,14 +260,14 @@ func (s *ServiceQuotationImpl) Create(ctx context.Context, request webQuotation.
 		ContactEmail:    request.ContactEmail,
 		CampaignYear:    year,
 		ValidUntil:      validUntil,
-		Discount:        request.Discount,
+		Discount:        approvalDiscountOf(lines),
 		TaxRate:         taxRate,
 		PaymentTerms:    paymentTerms,
 		Status:          StatusDraft,
 	})
 	helpers.PanicIfError(err)
 
-	s.applySelections(ctx, tx, created.Id, request.Placement, request.Bonus)
+	helpers.PanicIfError(s.RepositoryQuotationInterface.ReplaceSelections(ctx, tx, created.Id, lines))
 
 	return toResponse(s.mustFind(ctx, tx, created.Id), nil)
 }
@@ -289,7 +291,8 @@ func (s *ServiceQuotationImpl) Update(ctx context.Context, request webQuotation.
 	existing.JobTitle = request.JobTitle
 	existing.ContactPhone = request.ContactPhone
 	existing.ContactEmail = request.ContactEmail
-	existing.Discount = request.Discount
+	lines := s.buildLines(ctx, tx, request.Placement, request.Bonus, request.Discount)
+	existing.Discount = approvalDiscountOf(lines)
 	if request.CampaignYear > 0 {
 		existing.CampaignYear = request.CampaignYear
 	}
@@ -304,7 +307,7 @@ func (s *ServiceQuotationImpl) Update(ctx context.Context, request webQuotation.
 	}
 
 	helpers.PanicIfError(s.RepositoryQuotationInterface.UpdateDraft(ctx, tx, existing))
-	s.applySelections(ctx, tx, id, request.Placement, request.Bonus)
+	helpers.PanicIfError(s.RepositoryQuotationInterface.ReplaceSelections(ctx, tx, id, lines))
 
 	return toResponse(s.mustFind(ctx, tx, id), nil)
 }
@@ -344,12 +347,16 @@ func (s *ServiceQuotationImpl) Submit(ctx context.Context, id int, actor Actor) 
 	for i, selection := range quotation.Selections {
 		priced[i] = s.repriceSelection(ctx, tx, selection)
 	}
-	input := pricingInputFor(priced, quotation.Discount, quotation.TaxRate)
+	input := pricingInputFor(priced, quotation.TaxRate)
 
 	summary, err := CalculatePricing(input)
 	if err != nil {
 		panic(exceptions.NewBadRequestError(err.Error()))
 	}
+
+	// The quotation routes on the whole deal's discount, Bonus included, worked out
+	// from the repriced lines (2026-11-30), and stores it as its discount.
+	quotation.Discount = summary.ApprovalDiscount
 
 	// The owner's role picks the approval track (2026-11-15): the owner, not whoever
 	// entered the quotation.
@@ -460,8 +467,8 @@ func (s *ServiceQuotationImpl) PreviewPricing(ctx context.Context, request webQu
 		taxRate = DefaultTaxRate
 	}
 
-	lines := s.buildLines(ctx, tx, request.Placement, request.Bonus)
-	input := pricingInputFor(lines, request.Discount, taxRate)
+	lines := s.buildLines(ctx, tx, request.Placement, request.Bonus, request.Discount)
+	input := pricingInputFor(lines, taxRate)
 
 	sections := make([]webQuotation.SelectionResponse, len(lines))
 	for i, line := range lines {
@@ -475,7 +482,7 @@ func (s *ServiceQuotationImpl) PreviewPricing(ctx context.Context, request webQu
 
 	return webQuotation.PricingPreviewResponse{
 		Pricing:  toPricingResponse(summary),
-		Approval: s.approvalHint(ctx, tx, request.Discount, s.previewOwnerId(request.SalesUserId, actor)),
+		Approval: s.approvalHint(ctx, tx, summary.ApprovalDiscount, s.previewOwnerId(request.SalesUserId, actor)),
 		Sections: sections,
 	}
 }
@@ -493,7 +500,7 @@ func (s *ServiceQuotationImpl) approvalHint(ctx context.Context, tx *sql.Tx, dis
 	}
 	track := TrackForOwnerRole(ownerRole)
 
-	hint := webQuotation.ApprovalHint{Band: band, Track: track, ApproverRole: RoleForTrack(band, track)}
+	hint := webQuotation.ApprovalHint{Discount: discount, Band: band, Track: track, ApproverRole: RoleForTrack(band, track)}
 
 	route, err := ResolveApprovalRoute(discount, ownerId, ownerRole, s.Thresholds,
 		txDirectory{ctx: ctx, tx: tx, repo: s.RepositoryUser})

@@ -27,6 +27,12 @@ type SelectionRequest struct {
 	// spots is 60 × 3 or 90 × 2, so the seller's choice is sent. Missing, the server
 	// infers it (90 where both fit).
 	SpotsBase int `json:"spots_base" validate:"omitempty,oneof=60 90"`
+
+	// Discount is this line's discount in percent (2026-11-30). It applies to a
+	// Placement line only; a Bonus line is always free and its discount is ignored.
+	// Missing, the line takes the request's own discount, so a page still open from
+	// before sends one discount for every line and keeps its price.
+	Discount *float64 `json:"discount" validate:"omitempty,gte=0,lte=100"`
 }
 
 // MaxLinesPerSide caps how many lines one side may hold. It is far above any real
@@ -79,10 +85,13 @@ type CreateQuotationRequest struct {
 	ContactPhone string `json:"contact_phone" validate:"omitempty,max=50"`
 	ContactEmail string `json:"contact_email" validate:"omitempty,email,max=255"`
 
-	CampaignYear int     `json:"campaign_year"`
-	ValidUntil   string  `json:"valid_until" validate:"omitempty,datetime=2006-01-02"`
-	Discount     float64 `json:"discount" validate:"gte=0,lte=100"`
-	TaxRate      float64 `json:"tax_rate" validate:"omitempty,gte=0,lte=1"`
+	CampaignYear int    `json:"campaign_year"`
+	ValidUntil   string `json:"valid_until" validate:"omitempty,datetime=2006-01-02"`
+	// Discount is only the discount for a Placement line that sends none of its own
+	// (2026-11-30): each line carries its own now. The quotation's stored discount is
+	// worked out from the lines, never taken from here.
+	Discount float64 `json:"discount" validate:"gte=0,lte=100"`
+	TaxRate  float64 `json:"tax_rate" validate:"omitempty,gte=0,lte=1"`
 
 	// PaymentTerms is the Terms Of Payment text, one term per line. Left empty, a new
 	// quotation gets the template wording and an existing one keeps what it has.
@@ -106,6 +115,7 @@ type ReturnQuotationRequest struct {
 // PricingPreviewRequest powers the wizard's live summary. It runs the same pricing
 // the server will apply on submit, so the figure a seller sees is the figure they get.
 type PricingPreviewRequest struct {
+	// Discount is the fallback for a line that sends none, as on CreateQuotationRequest.
 	Discount float64 `json:"discount" validate:"gte=0,lte=100"`
 	// SalesUserId is the owner a quotation admin is entering it for, which picks the
 	// approval track (2026-11-15). Ignored for anyone else: they price their own.
@@ -139,6 +149,11 @@ type SelectionResponse struct {
 	SpotsBase          int    `json:"spots_base"`
 	GrossPricePerWeek  int64  `json:"gross_price_per_week"`
 	GrossPrice         int64  `json:"gross_price"`
+	// The line's own discount in percent and what it works out to (2026-11-30). A
+	// Bonus line reads 100%, nett 0: it is free.
+	Discount       float64 `json:"discount"`
+	DiscountAmount int64   `json:"discount_amount"`
+	NetPrice       int64   `json:"net_price"`
 
 	// How many base units the campaign buys: 30 seconds is 2, 360 spots is 2, and
 	// together they multiply the rate by 4. Sent so the UI can explain a figure
@@ -168,7 +183,10 @@ type PricingResponse struct {
 // ApprovalHint tells the wizard who would approve at the current discount, before
 // anything is submitted.
 type ApprovalHint struct {
-	Band string `json:"band"`
+	// Discount is the figure the band was read from: the whole deal's discount, Bonus
+	// included, to two decimals (2026-11-30).
+	Discount float64 `json:"discount"`
+	Band     string  `json:"band"`
 	// Track is "sales" or "executive" (no Head of Sales), from the owner's role.
 	Track string `json:"approval_track"`
 	// AutoApproved: the owner is the CEO, so it is approved on submit.

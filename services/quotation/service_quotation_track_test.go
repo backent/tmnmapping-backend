@@ -21,6 +21,7 @@ func submittable(ownerId int, discount float64) models.Quotation {
 	q.CreatedByUserId = 7
 	q.CustomerId, q.BrandId = 1, 2
 	q.Discount = discount
+	q.Selections[0].Discount = discount // one line, no bonus: the line's discount routes
 	q.Selections[0].TvcDurationSeconds = 15
 	q.Selections[0].Spots = 180
 
