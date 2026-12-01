@@ -33,11 +33,8 @@ func (implementation *ControllerAuthImpl) Login(w http.ResponseWriter, r *http.R
 	// Get validated request from context (set by middleware)
 	loginReq := r.Context().Value(helpers.ContextKey("loginRequest")).(webAuth.LoginRequest)
 
-	// Extract client IP address
-	ipAddress := r.Header.Get("X-Forwarded-For")
-	if ipAddress == "" {
-		ipAddress = r.RemoteAddr
-	}
+	// One normalized client IP; the raw X-Forwarded-For chain can overflow the column.
+	ipAddress := helpers.ClientIP(r)
 
 	// Call service with validated data
 	response, token, maxAge := implementation.ServiceAuthInterface.Login(r.Context(), loginReq.Username, loginReq.Password, ipAddress, loginReq.Remember)
