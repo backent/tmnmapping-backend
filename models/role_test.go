@@ -77,3 +77,18 @@ func TestFreelanceIsARoleButNotStaff(t *testing.T) {
 	assert.Contains(t, models.Roles, models.RoleFreelance)
 	assert.NotContains(t, models.StaffRoles, models.RoleFreelance)
 }
+
+// Mapping user (2026-12-01) is a recognised role that uses the mapping side, but it is
+// not a staff role, so it holds none of the quotation permissions granted to StaffRoles.
+func TestMappingUserIsAMappingRoleButNotStaff(t *testing.T) {
+	assert.True(t, models.IsValidRole(models.RoleMappingUser))
+	assert.Equal(t, models.RoleMappingUser, models.NormalizeRole(models.RoleMappingUser))
+	assert.Contains(t, models.Roles, models.RoleMappingUser)
+	assert.Contains(t, models.MappingRoles, models.RoleMappingUser)
+	assert.NotContains(t, models.StaffRoles, models.RoleMappingUser)
+	assert.NotContains(t, models.MappingRoles, models.RoleFreelance)
+
+	for _, staff := range models.StaffRoles {
+		assert.Contains(t, models.MappingRoles, staff, "every staff role uses the mapping side")
+	}
+}

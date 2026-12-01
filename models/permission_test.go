@@ -83,6 +83,14 @@ func TestPermissions_WritesAreAdminOnly(t *testing.T) {
 			continue
 		}
 
+		// Mapping user writes the mapping data that every account could write before
+		// the quotation release (2026-12-01).
+		if mappingAdministration[permission] {
+			assert.Equal(t, []string{models.RoleAdmin, models.RoleMappingUser}, roles,
+				"%q should be admin and mapping user only", permission)
+			continue
+		}
+
 		// Sales admin is admin for the quotation side (2026-11-11).
 		if quotationAdministration[permission] {
 			assert.Equal(t, []string{models.RoleAdmin, models.RoleSalesAdmin}, roles,
@@ -93,6 +101,14 @@ func TestPermissions_WritesAreAdminOnly(t *testing.T) {
 		assert.Equal(t, []string{models.RoleAdmin}, roles,
 			"%q should be admin-only", permission)
 	}
+}
+
+// mappingAdministration is every admin-only write that mapping user also holds.
+var mappingAdministration = map[string]bool{
+	models.PermissionBuildingsManage:            true,
+	models.PermissionPOIsManage:                 true,
+	models.PermissionBuildingRestrictionsManage: true,
+	models.PermissionMasterDataManage:           true,
 }
 
 // quotationAdministration is every admin-only write that sales admin also holds.
@@ -285,4 +301,65 @@ func TestPermissionsForRole(t *testing.T) {
 			assert.False(t, models.RoleCan(models.RoleFreelance, permission), permission)
 		}
 	})
+}
+
+// Mapping user (2026-12-01) keeps the mapping application an existing production
+// account could use before the quotation release, and nothing of the quotation side
+// or user administration.
+func TestMappingUserRunsTheMappingSideOnly(t *testing.T) {
+	for _, permission := range []string{
+		models.PermissionDashboardView,
+		models.PermissionMappingView,
+		models.PermissionBuildingsView,
+		models.PermissionBuildingsManage,
+		models.PermissionPOIsView,
+		models.PermissionPOIsManage,
+		models.PermissionBuildingRestrictionsView,
+		models.PermissionBuildingRestrictionsManage,
+		models.PermissionBuildingRestrictionsScreen,
+		models.PermissionSavedPolygonsView,
+		models.PermissionSavedPolygonsManage,
+		models.PermissionMasterDataView,
+		models.PermissionMasterDataManage,
+		models.PermissionMasterDataScreen,
+		models.PermissionSalesPackagesView,
+		models.PermissionSalesPackagesManage,
+		models.PermissionBuildingProjectsView,
+	} {
+		assert.True(t, models.RoleCan(models.RoleMappingUser, permission), "mapping user should hold %q", permission)
+	}
+
+	for _, permission := range []string{
+		models.PermissionQuotationsView,
+		models.PermissionQuotationsManage,
+		models.PermissionQuotationsApprove,
+		models.PermissionQuotationsAdmin,
+		models.PermissionCustomersView,
+		models.PermissionCustomersManage,
+		models.PermissionBrandsView,
+		models.PermissionBrandsManage,
+		models.PermissionIndustriesManage,
+		models.PermissionSalesAssignmentsView,
+		models.PermissionSalesAssignmentsManage,
+		models.PermissionRateCardsView,
+		models.PermissionRateCardsManage,
+		models.PermissionRateCardsPublish,
+		models.PermissionBuildingPricesView,
+		models.PermissionBuildingPricesManage,
+		models.PermissionAdvertiserScreen,
+		models.PermissionBuildingProjectsManage,
+		models.PermissionBuildingProjectsFinance,
+		models.PermissionUsersView,
+		models.PermissionUsersManage,
+	} {
+		assert.False(t, models.RoleCan(models.RoleMappingUser, permission), "mapping user should NOT hold %q", permission)
+	}
+}
+
+// Catches a future quotation permission granted to MappingRoles by mistake, where
+// StaffRoles was meant: no "quotations.*" key may reach mapping user.
+func TestMappingUserHoldsNoQuotationPermission(t *testing.T) {
+	for _, permission := range models.PermissionsForRole(models.RoleMappingUser) {
+		assert.False(t, strings.HasPrefix(permission, "quotations."), "mapping user holds %q", permission)
+	}
 }

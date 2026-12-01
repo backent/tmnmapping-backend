@@ -382,3 +382,63 @@ func TestFindById_NotFound(t *testing.T) {
 
 	assertMock()
 }
+
+// ---------------------------------------------------------------------------
+// The "can create quotations" flag follows the role (2026-12-01)
+// ---------------------------------------------------------------------------
+
+// A role that cannot reach the quotation screens never stores the flag, whatever the
+// request says; a role that can keeps what was asked for.
+func TestCreate_QuotationFlagOnlyForRolesWithQuotationAccess(t *testing.T) {
+	cases := []struct {
+		role string
+		want bool
+	}{
+		{models.RoleMappingUser, false},
+		{models.RoleFreelance, false},
+		{models.RoleSales, true},
+		{models.RoleHeadOfSales, true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.role, func(t *testing.T) {
+			svc, repoUser, assertMock := commitExpected(t)
+			request := validCreateRequest()
+			request.Role = tc.role
+			request.CanCreateQuotations = true
+
+			repoUser.On("FindByUsername", mock.Anything, mock.AnythingOfType("*sql.Tx"), "newsales").
+				Return(models.User{}, sql.ErrNoRows)
+			var stored models.User
+			repoUser.On("Create", mock.Anything, mock.AnythingOfType("*sql.Tx"), mock.AnythingOfType("models.User")).
+				Run(func(args mock.Arguments) { stored = args.Get(2).(models.User) }).
+				Return(models.User{Id: 10, Username: "newsales", Role: tc.role}, nil)
+
+			svc.Create(context.Background(), request)
+
+			assert.Equal(t, tc.want, stored.CanCreateQuotations)
+			assertMock()
+		})
+	}
+}
+
+func TestUpdate_MovingToMappingUserClearsTheQuotationFlag(t *testing.T) {
+	svc, repoUser, assertMock := commitExpected(t)
+	existing := testutil.NewUser(5, "existing", "original", models.RoleSales)
+	existing.CanCreateQuotations = true
+
+	repoUser.On("FindById", mock.Anything, mock.AnythingOfType("*sql.Tx"), 5).Return(existing, nil)
+	var stored models.User
+	repoUser.On("Update", mock.Anything, mock.AnythingOfType("*sql.Tx"), mock.AnythingOfType("models.User")).
+		Run(func(args mock.Arguments) { stored = args.Get(2).(models.User) }).
+		Return(existing, nil)
+
+	request := validUpdateRequest()
+	request.Role = models.RoleMappingUser
+	request.CanCreateQuotations = true
+	svc.Update(context.Background(), request, 5, 1)
+
+	assert.Equal(t, models.RoleMappingUser, stored.Role)
+	assert.False(t, stored.CanCreateQuotations)
+	assertMock()
+}
