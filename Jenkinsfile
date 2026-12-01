@@ -132,12 +132,23 @@ pipeline {
                     string(credentialsId: 'tmn-app-server-user', variable: 'SERVER_USER'),
                     string(credentialsId: 'tmn-app-server-port', variable: 'SERVER_PORT')
                 ]) {
+                    // Building photos uploaded here live on the host, not in the
+                    // container, whose filesystem is replaced on every deploy.
+                    //   - The directory must exist and belong to uid 1000 (the app
+                    //     user) before the container mounts it; otherwise Docker
+                    //     creates it root-owned and every upload fails.
+                    //   - It is deliberately NOT /home/ubuntu/building-images: that
+                    //     directory belongs to staging, which runs on the same host.
                     sh """
                         ssh -i \$SSH_KEY_FILE -o StrictHostKeyChecking=no -p \$SERVER_PORT \$SERVER_USER@\$SERVER_HOST '
+                            sudo mkdir -p /home/ubuntu/building-images-production &&
+                            sudo chown 1000:1000 /home/ubuntu/building-images-production &&
                             sudo docker pull ${env.IMAGE_NAME}:${env.APP_VERSION} &&
                             sudo docker rm -f backend || true &&
                             sudo docker run -dp 127.0.0.1:8080:8088 \\
                                 --env-file .env \\
+                                -e BUILDING_IMAGES_DIR=/data/building-images \\
+                                -v /home/ubuntu/building-images-production:/data/building-images \\
                                 --network global-network \\
                                 --name backend \\
                                 --restart unless-stopped \\
