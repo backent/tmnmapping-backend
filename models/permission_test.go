@@ -91,6 +91,13 @@ func TestPermissions_WritesAreAdminOnly(t *testing.T) {
 			continue
 		}
 
+		// Sales admin manages user accounts too (2026-12-02).
+		if userAdministration[permission] {
+			assert.Equal(t, []string{models.RoleAdmin, models.RoleSalesAdmin}, roles,
+				"%q should be admin and sales admin only", permission)
+			continue
+		}
+
 		// Sales admin is admin for the quotation side (2026-11-11).
 		if quotationAdministration[permission] {
 			assert.Equal(t, []string{models.RoleAdmin, models.RoleSalesAdmin}, roles,
@@ -111,6 +118,12 @@ var mappingAdministration = map[string]bool{
 	models.PermissionMasterDataManage:           true,
 }
 
+// userAdministration is user account management, which sales admin holds with the
+// same reach as admin since 2026-12-02.
+var userAdministration = map[string]bool{
+	models.PermissionUsersManage: true,
+}
+
 // quotationAdministration is every admin-only write that sales admin also holds.
 var quotationAdministration = map[string]bool{
 	models.PermissionSalesAssignmentsManage: true,
@@ -120,7 +133,8 @@ var quotationAdministration = map[string]bool{
 }
 
 // Sales admin is admin for everything quotation-related, short of approving, and
-// holds nothing outside quotations that sales does not.
+// outside quotations holds only what sales does, plus user account management
+// (2026-12-02, TestSalesAdminManagesUsers).
 func TestSalesAdminAdministersQuotations(t *testing.T) {
 	for _, permission := range []string{
 		models.PermissionQuotationsAdmin,
@@ -141,8 +155,6 @@ func TestSalesAdminAdministersQuotations(t *testing.T) {
 
 	for _, permission := range []string{
 		models.PermissionQuotationsApprove,
-		models.PermissionUsersView,
-		models.PermissionUsersManage,
 		models.PermissionBuildingsManage,
 		models.PermissionBuildingProjectsManage,
 		models.PermissionBuildingProjectsFinance,
@@ -362,4 +374,26 @@ func TestMappingUserHoldsNoQuotationPermission(t *testing.T) {
 	for _, permission := range models.PermissionsForRole(models.RoleMappingUser) {
 		assert.False(t, strings.HasPrefix(permission, "quotations."), "mapping user holds %q", permission)
 	}
+}
+
+// Sales admin manages user accounts like admin (2026-12-02): the Users screen, create,
+// edit, delete, and approvers' signatures, which /users/:id/signature gates with
+// users.manage. Approving stays out of reach of the role itself.
+func TestSalesAdminManagesUsers(t *testing.T) {
+	assert.Equal(t, []string{models.RoleAdmin, models.RoleSalesAdmin}, models.Permissions[models.PermissionUsersView])
+	assert.Equal(t, []string{models.RoleAdmin, models.RoleSalesAdmin}, models.Permissions[models.PermissionUsersManage])
+
+	for _, role := range []string{
+		models.RoleSales,
+		models.RoleHeadOfSales,
+		models.RoleHeadOfBusinessControl,
+		models.RoleCEO,
+		models.RoleMappingUser,
+		models.RoleFreelance,
+	} {
+		assert.False(t, models.RoleCan(role, models.PermissionUsersView), "%s should not see users", role)
+		assert.False(t, models.RoleCan(role, models.PermissionUsersManage), "%s should not manage users", role)
+	}
+
+	assert.False(t, models.RoleCan(models.RoleSalesAdmin, models.PermissionQuotationsApprove))
 }
