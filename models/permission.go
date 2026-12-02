@@ -107,33 +107,38 @@ const (
 
 // Permissions maps each permission to the roles that hold it.
 //
-// Every authenticated role can read; only admin can write. The two deliberate
-// exceptions are documented inline.
+// Every authenticated role can read; only admin can write. The deliberate exceptions
+// are documented inline.
+//
+// The mapping side (map, dashboard, buildings, POIs, restrictions, saved polygons,
+// master data, sales packages) is read by MappingRoles and also written by mapping
+// user, which runs that side without the quotation side (2026-12-01). The quotation
+// side is granted to StaffRoles, which mapping user is not part of.
 var Permissions = map[string][]string{
-	PermissionDashboardView: StaffRoles,
+	PermissionDashboardView: MappingRoles,
 
-	PermissionBuildingsView:   StaffRoles,
-	PermissionBuildingsManage: {RoleAdmin},
+	PermissionBuildingsView:   MappingRoles,
+	PermissionBuildingsManage: {RoleAdmin, RoleMappingUser},
 
-	PermissionMappingView: StaffRoles,
+	PermissionMappingView: MappingRoles,
 
-	PermissionPOIsView:   StaffRoles,
-	PermissionPOIsManage: {RoleAdmin},
+	PermissionPOIsView:   MappingRoles,
+	PermissionPOIsManage: {RoleAdmin, RoleMappingUser},
 
-	PermissionSalesPackagesView:   StaffRoles,
-	PermissionSalesPackagesManage: {RoleAdmin, RoleSalesAdmin, RoleSales},
+	PermissionSalesPackagesView:   MappingRoles,
+	PermissionSalesPackagesManage: {RoleAdmin, RoleSalesAdmin, RoleSales, RoleMappingUser},
 
-	PermissionBuildingRestrictionsView:   StaffRoles,
-	PermissionBuildingRestrictionsManage: {RoleAdmin},
+	PermissionBuildingRestrictionsView:   MappingRoles,
+	PermissionBuildingRestrictionsManage: {RoleAdmin, RoleMappingUser},
 
 	// Saved polygons are a working tool on the map, not master data, and the table
 	// is not user-scoped. Restricting writes would break the mapping page for
 	// every non-admin.
-	PermissionSavedPolygonsView:   StaffRoles,
-	PermissionSavedPolygonsManage: StaffRoles,
+	PermissionSavedPolygonsView:   MappingRoles,
+	PermissionSavedPolygonsManage: MappingRoles,
 
-	PermissionMasterDataView:   StaffRoles,
-	PermissionMasterDataManage: {RoleAdmin},
+	PermissionMasterDataView:   MappingRoles,
+	PermissionMasterDataManage: {RoleAdmin, RoleMappingUser},
 
 	// Unlike the other list screens, /users has no mapping-page dependency forcing
 	// its reads open, so it is admin-only end to end.
@@ -162,7 +167,10 @@ var Permissions = map[string][]string{
 	PermissionBuildingPricesView:   StaffRoles,
 	PermissionBuildingPricesManage: {RoleAdmin, RoleSalesAdmin, RoleSales},
 
-	PermissionBuildingProjectsView:   StaffRoles,
+	// Mapping user reads projects -- the building form picks one -- but maintaining
+	// them stays admin: building projects are new with this release, not part of the
+	// mapping application mapping user takes over.
+	PermissionBuildingProjectsView:   MappingRoles,
 	PermissionBuildingProjectsManage: {RoleAdmin},
 
 	// Landlord contract values follow the finance hierarchy, not the sales one:
@@ -180,8 +188,8 @@ var Permissions = map[string][]string{
 	// Sales admin is admin for everything quotation-related, short of approving.
 	PermissionQuotationsAdmin: {RoleAdmin, RoleSalesAdmin},
 
-	PermissionMasterDataScreen:           {RoleAdmin},
-	PermissionBuildingRestrictionsScreen: {RoleAdmin},
+	PermissionMasterDataScreen:           {RoleAdmin, RoleMappingUser},
+	PermissionBuildingRestrictionsScreen: {RoleAdmin, RoleMappingUser},
 	PermissionAdvertiserScreen:           {RoleAdmin, RoleSalesAdmin},
 }
 

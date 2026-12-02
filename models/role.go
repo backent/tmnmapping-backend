@@ -16,6 +16,16 @@ const (
 	// signs in like any other but holds no permission; a sales admin or admin enters
 	// their quotations, which they own and which go to Business Control or the CEO.
 	RoleFreelance = "freelance"
+	// RoleMappingUser runs the mapping application as it was before quotations
+	// (2026-12-01): the map, dashboard, buildings, POIs, building restrictions, saved
+	// polygons, master data and sales packages, reading and writing. It holds nothing
+	// on the quotation side (customers, brands, assignments, prices, rate card,
+	// quotations) and does not manage user accounts.
+	//
+	// It is what an existing production account should become: before migration 015
+	// every account could use every mapping feature, and no other role keeps exactly
+	// that without also opening the quotation side or user administration.
+	RoleMappingUser = "mapping_user"
 )
 
 // Sales group values, used by the quotation wizard to scope customer visibility.
@@ -41,8 +51,18 @@ var StaffRoles = []string{
 	RoleAdmin,
 }
 
-// Roles is every role the application recognises: the staff roles and freelance.
-var Roles = append(append([]string{}, StaffRoles...), RoleFreelance)
+// MappingRoles are the roles that use the mapping side of the application -- the map
+// and the building data behind it: every staff role, and mapping user. "Every role"
+// on a mapping permission means these.
+//
+// Mapping user is kept out of StaffRoles on purpose: StaffRoles is what the quotation
+// permissions are granted to, so a role outside it holds no quotation access without
+// each quotation entry having to name it as an exception.
+var MappingRoles = append(append([]string{}, StaffRoles...), RoleMappingUser)
+
+// Roles is every role the application recognises: the staff roles, mapping user and
+// freelance.
+var Roles = append(append([]string{}, MappingRoles...), RoleFreelance)
 
 // legacyRoleAliases maps the pre-Phase-0 vocabulary onto the current one.
 // Migration 015 rewrites the column, so these only matter for rows written by

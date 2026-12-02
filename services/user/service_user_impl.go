@@ -60,7 +60,7 @@ func (s *ServiceUserImpl) Create(ctx context.Context, request webUser.CreateUser
 		Email:               request.Email,
 		Password:            hashed,
 		Role:                request.Role,
-		CanCreateQuotations: request.CanCreateQuotations,
+		CanCreateQuotations: canCreateQuotationsFor(request.Role, request.CanCreateQuotations),
 		SalesGroup:          request.SalesGroup,
 		JobTitle:            strings.TrimSpace(request.JobTitle),
 	})
@@ -155,7 +155,7 @@ func (s *ServiceUserImpl) Update(ctx context.Context, request webUser.UpdateUser
 	existing.Name = request.Name
 	existing.Email = request.Email
 	existing.Role = request.Role
-	existing.CanCreateQuotations = request.CanCreateQuotations
+	existing.CanCreateQuotations = canCreateQuotationsFor(request.Role, request.CanCreateQuotations)
 	existing.SalesGroup = request.SalesGroup
 	existing.JobTitle = strings.TrimSpace(request.JobTitle)
 
@@ -243,4 +243,12 @@ func userModelToResponse(user models.User) webUser.UserResponse {
 		CreatedAt:           user.CreatedAt,
 		UpdatedAt:           user.UpdatedAt,
 	}
+}
+
+// canCreateQuotationsFor keeps the "can create quotations" flag off for a role that
+// cannot reach the quotation screens at all -- mapping user and freelance -- so the
+// flag never claims a capability the permission map denies, and login does not
+// advertise it to the frontend.
+func canCreateQuotationsFor(role string, requested bool) bool {
+	return requested && models.RoleCan(models.NormalizeRole(role), models.PermissionQuotationsManage)
 }
