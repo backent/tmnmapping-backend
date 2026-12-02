@@ -8,6 +8,7 @@ import (
 
 	"github.com/julienschmidt/httprouter"
 	"github.com/malikabdulaziz/tmn-backend/helpers"
+	"github.com/malikabdulaziz/tmn-backend/models"
 	repositoriesUser "github.com/malikabdulaziz/tmn-backend/repositories/user"
 	servicesAuth "github.com/malikabdulaziz/tmn-backend/services/auth"
 	"github.com/malikabdulaziz/tmn-backend/web"
@@ -32,11 +33,8 @@ func (implementation *ControllerAuthImpl) Login(w http.ResponseWriter, r *http.R
 	// Get validated request from context (set by middleware)
 	loginReq := r.Context().Value(helpers.ContextKey("loginRequest")).(webAuth.LoginRequest)
 
-	// Extract client IP address
-	ipAddress := r.Header.Get("X-Forwarded-For")
-	if ipAddress == "" {
-		ipAddress = r.RemoteAddr
-	}
+	// One normalized client IP; the raw X-Forwarded-For chain can overflow the column.
+	ipAddress := helpers.ClientIP(r)
 
 	// Call service with validated data
 	response, token, maxAge := implementation.ServiceAuthInterface.Login(r.Context(), loginReq.Username, loginReq.Password, ipAddress, loginReq.Remember)
@@ -105,11 +103,16 @@ func (implementation *ControllerAuthImpl) CurrentUser(w http.ResponseWriter, r *
 
 	// Return user response
 	response := webAuth.UserResponse{
-		Id:        user.Id,
-		Username:  user.Username,
-		Name:      user.Name,
-		Role:      user.Role,
-		LastLogin: lastLogin,
+		Id:                  user.Id,
+		Username:            user.Username,
+		Name:                user.Name,
+		Role:                models.NormalizeRole(user.Role),
+		CanCreateQuotations: user.CanRaiseQuotations(),
+		SalesGroup:          user.SalesGroup,
+		JobTitle:            user.JobTitle,
+		HasSignature:        user.HasSignature(),
+		Permissions:         models.PermissionsForRole(models.NormalizeRole(user.Role)),
+		LastLogin:           lastLogin,
 	}
 
 	webResponse := web.WebResponse{
@@ -120,4 +123,3 @@ func (implementation *ControllerAuthImpl) CurrentUser(w http.ResponseWriter, r *
 
 	helpers.ReturnReponseJSON(w, webResponse)
 }
-

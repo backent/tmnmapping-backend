@@ -15,12 +15,30 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
+var testActor = serviceSalesPackage.Actor{UserId: 42, Role: "sales_admin"}
+
+// newSalesPackageService accepts any history write, for tests about something else.
+// History itself is tested with newSalesPackageServiceWithHistory.
 func newSalesPackageService(
 	db *sql.DB,
 	repoPkg *mocks.MockRepositorySalesPackage,
 	repoBuilding *mocks.MockRepositoryBuilding,
 ) serviceSalesPackage.ServiceSalesPackageInterface {
-	return serviceSalesPackage.NewServiceSalesPackageImpl(db, repoPkg, repoBuilding)
+	svc, _ := newSalesPackageServiceWithHistory(db, repoPkg, repoBuilding)
+
+	return svc
+}
+
+func newSalesPackageServiceWithHistory(
+	db *sql.DB,
+	repoPkg *mocks.MockRepositorySalesPackage,
+	repoBuilding *mocks.MockRepositoryBuilding,
+) (serviceSalesPackage.ServiceSalesPackageInterface, *mocks.MockRepositoryChangeHistory) {
+	history := &mocks.MockRepositoryChangeHistory{}
+	history.On("RecordSalesPackageChanges", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	history.On("CreateImportBatch", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+
+	return serviceSalesPackage.NewServiceSalesPackageImpl(db, repoPkg, repoBuilding, history), history
 }
 
 func newSalesPackageModel(id int, name string, buildingRefs ...models.BuildingRef) models.SalesPackage {
@@ -64,7 +82,7 @@ func TestSalesPackageCreate_HappyPath(t *testing.T) {
 		BuildingIds: []int{10},
 	}
 
-	response := svc.Create(context.Background(), request)
+	response := svc.Create(context.Background(), request, testActor)
 
 	assert.Equal(t, 1, response.Id)
 	assert.Equal(t, "Package Alpha", response.Name)
@@ -103,7 +121,7 @@ func TestSalesPackageCreate_InvalidBuilding(t *testing.T) {
 
 	assert.PanicsWithValue(t,
 		exceptions.BadRequestError{Error: "building not found"},
-		func() { svc.Create(context.Background(), request) },
+		func() { svc.Create(context.Background(), request, testActor) },
 	)
 
 	repoBuilding.AssertExpectations(t)
@@ -186,7 +204,7 @@ func TestSalesPackageUpdate_HappyPath(t *testing.T) {
 		BuildingIds: []int{20},
 	}
 
-	response := svc.Update(context.Background(), request, 5)
+	response := svc.Update(context.Background(), request, 5, testActor)
 
 	assert.Equal(t, 5, response.Id)
 	assert.Equal(t, "NewName", response.Name)
@@ -213,7 +231,7 @@ func TestSalesPackageUpdate_NotFound(t *testing.T) {
 
 	assert.PanicsWithValue(t,
 		exceptions.NotFoundError{Error: "sales package not found"},
-		func() { svc.Update(context.Background(), request, 404) },
+		func() { svc.Update(context.Background(), request, 404, testActor) },
 	)
 
 	repoPkg.AssertExpectations(t)
@@ -236,7 +254,7 @@ func TestSalesPackageDelete_HappyPath(t *testing.T) {
 	repoPkg.On("Delete", mock.Anything, mock.AnythingOfType("*sql.Tx"), 3).
 		Return(nil)
 
-	assert.NotPanics(t, func() { svc.Delete(context.Background(), 3) })
+	assert.NotPanics(t, func() { svc.Delete(context.Background(), 3, testActor) })
 
 	repoPkg.AssertExpectations(t)
 	assert.NoError(t, sqlMock.ExpectationsWereMet())
@@ -256,7 +274,7 @@ func TestSalesPackageDelete_NotFound(t *testing.T) {
 
 	assert.PanicsWithValue(t,
 		exceptions.NotFoundError{Error: "sales package not found"},
-		func() { svc.Delete(context.Background(), 999) },
+		func() { svc.Delete(context.Background(), 999, testActor) },
 	)
 
 	repoPkg.AssertExpectations(t)
@@ -307,7 +325,7 @@ func TestSalesPackageImport_UnsupportedFileType(t *testing.T) {
 
 	assert.PanicsWithValue(t,
 		exceptions.BadRequestError{Error: "Unsupported file type. Use xlsx or csv."},
-		func() { svc.Import(context.Background(), []byte("data"), "txt") },
+		func() { svc.Import(context.Background(), []byte("data"), "txt", "packages.csv", testActor) },
 	)
 
 	assert.NoError(t, sqlMock.ExpectationsWereMet())
@@ -340,7 +358,7 @@ func TestSalesPackageImport_CSV_HappyPath(t *testing.T) {
 		[]int{10},
 	).Return(created, nil)
 
-	responses := svc.Import(context.Background(), []byte(csvData), "csv")
+	responses := svc.Import(context.Background(), []byte(csvData), "csv", "packages.csv", testActor)
 
 	assert.Len(t, responses, 1)
 	assert.Equal(t, "Package X", responses[0].Name)
@@ -349,4 +367,62 @@ func TestSalesPackageImport_CSV_HappyPath(t *testing.T) {
 	repoPkg.AssertExpectations(t)
 	repoBuilding.AssertExpectations(t)
 	assert.NoError(t, sqlMock.ExpectationsWereMet())
+}
+
+// A package is a priced resource in its own right, so its screen count, traffic and
+// impressions are stored as given rather than summed from its member buildings.
+// See docs/QUOTATION_DOCUMENT_ANALYSIS.md §4.1.
+func TestCreate_StoresPackageAttributesAsGiven(t *testing.T) {
+	db, sqlMock := testutil.NewMockDB(t)
+	repoPkg := &mocks.MockRepositorySalesPackage{}
+	repoBuilding := &mocks.MockRepositoryBuilding{}
+	svc := newSalesPackageService(db, repoPkg, repoBuilding)
+
+	sqlMock.ExpectBegin()
+	sqlMock.ExpectCommit()
+
+	repoBuilding.On("FindById", mock.Anything, mock.AnythingOfType("*sql.Tx"), 1).
+		Return(models.Building{Id: 1, Name: "Menara BCA"}, nil)
+
+	var captured models.SalesPackage
+	repoPkg.On("Create", mock.Anything, mock.AnythingOfType("*sql.Tx"),
+		mock.AnythingOfType("models.SalesPackage"), []int{1}).
+		Run(func(args mock.Arguments) { captured = args.Get(2).(models.SalesPackage) }).
+		Return(models.SalesPackage{Id: 7}, nil)
+	repoPkg.On("FindBuildingsBySalesPackageId", mock.Anything, mock.AnythingOfType("*sql.Tx"), 7).
+		Return([]models.BuildingRef{}, nil)
+
+	svc.Create(context.Background(), webSalesPackage.CreateSalesPackageRequest{
+		PackageCode: "SP-CBD-01",
+		Name:        "CBD Premium",
+		Description: "Central Jakarta high-rises",
+		Status:      "active",
+		ScreenCount: 950,
+		Traffic:     73700,
+		Impressions: 1423000,
+		BuildingIds: []int{1},
+	}, testActor)
+
+	assert.Equal(t, "SP-CBD-01", captured.PackageCode)
+	assert.Equal(t, 950, captured.ScreenCount, "screen count is stored, not derived")
+	assert.Equal(t, 73700, captured.Traffic)
+	assert.Equal(t, 1423000, captured.Impressions)
+	assert.Equal(t, "active", captured.Status)
+	assert.NoError(t, sqlMock.ExpectationsWereMet())
+}
+
+// The XLSX import sheet has no code column, so one is generated -- the column is
+// NOT NULL and unique.
+func TestGeneratedPackageCodes(t *testing.T) {
+	tests := []struct{ name, expected string }{
+		{"CBD Premium", "CBD-PREMIUM"},
+		{"  Jakarta  Selatan  ", "JAKARTA-SELATAN"},
+		{"Grade A / Office", "GRADE-A-OFFICE"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, serviceSalesPackage.GenerateCodeForTest(tt.name))
+		})
+	}
 }

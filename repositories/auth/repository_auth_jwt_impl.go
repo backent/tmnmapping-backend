@@ -39,7 +39,7 @@ func (implementation *RepositoryAuthJWTImpl) Issue(payload string, duration time
 func (implementation *RepositoryAuthJWTImpl) Validate(tokenString string) (int, bool) {
 
 	// Parse takes the token string and a function for looking up the key
-	token, _ := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
+	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
 		// Don't forget to validate the alg is what you expect:
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
@@ -47,6 +47,12 @@ func (implementation *RepositoryAuthJWTImpl) Validate(tokenString string) (int, 
 
 		return implementation.secretKeys, nil
 	})
+
+	// A malformed token (empty, garbage) comes back as a nil token, so the error
+	// must be checked before touching token.Claims.
+	if err != nil || token == nil {
+		return 0, false
+	}
 
 	if payload, ok := token.Claims.(jwt.MapClaims); ok && token.Valid {
 		if id, ok := payload["iss"].(string); ok {
@@ -62,4 +68,3 @@ func (implementation *RepositoryAuthJWTImpl) Validate(tokenString string) (int, 
 		return 0, false
 	}
 }
-
