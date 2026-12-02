@@ -141,9 +141,18 @@ var Permissions = map[string][]string{
 	PermissionMasterDataManage: {RoleAdmin, RoleMappingUser},
 
 	// Unlike the other list screens, /users has no mapping-page dependency forcing
-	// its reads open, so it is admin-only end to end.
-	PermissionUsersView:   {RoleAdmin},
-	PermissionUsersManage: {RoleAdmin},
+	// its reads open, so it is administered end to end: admin, and since 2026-12-02
+	// sales admin, with the same reach as admin (decided by the owner, knowing it).
+	//
+	// That reach is total. The user service limits nobody by the actor's role: only
+	// changing one's own role, deleting oneself and removing the last admin are
+	// refused. So sales admin can create admins, give any role (approvers included),
+	// reset anyone's password -- and so sign in as an approver -- and replace any
+	// approver's signature. Narrow it in services/user before relying on the
+	// separation between entering quotations and approving them. See
+	// docs/SALES_ADMIN_ROLE.md.
+	PermissionUsersView:   {RoleAdmin, RoleSalesAdmin},
+	PermissionUsersManage: {RoleAdmin, RoleSalesAdmin},
 
 	PermissionCustomersView:   StaffRoles,
 	PermissionCustomersManage: {RoleAdmin, RoleSalesAdmin, RoleSales},
