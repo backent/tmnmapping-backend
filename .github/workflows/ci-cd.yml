@@ -1,0 +1,253 @@
+# CI/CD for the TMN Mapping backend — GitHub Actions port of the Jenkinsfile.
+#
+#   pull_request → main      test + Docker build (nothing is pushed or deployed)
+#   push → main              test + build; also push, deploy to production and
+#                            tag & bump VERSION when the repo variable
+#                            CD_ENABLED is "true" (leave it unset while Jenkins
+#                            still deploys, or every merge deploys twice)
+#   workflow_dispatch        NORMAL       = full build & deploy (main only)
+#                            VERSION_ONLY = redeploy an already-pushed image tag
+#                                           (rollback); no build, push or bump
+#
+# Secrets: DOCKERHUB_USERNAME, DOCKERHUB_TOKEN, IMAGE_NAME,
+#          SSH_HOST, SSH_USER, SSH_PORT, SSH_PRIVATE_KEY, SSH_KNOWN_HOSTS (optional)
+# See docs/GITHUB_ACTIONS_CICD.md in the tmn-mapping workspace for the full setup.
+
+name: CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy_type:
+        description: "NORMAL = full build & deploy. VERSION_ONLY = only switch the server to target_version (no build/push/bump)."
+        type: choice
+        options: [NORMAL, VERSION_ONLY]
+        default: NORMAL
+      target_version:
+        description: "Image tag to deploy when deploy_type = VERSION_ONLY (e.g. 2.32.0). Leave empty for NORMAL."
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+# PRs: a new push cancels the older run. main and manual deploys: queued, never
+# cancelled mid-deploy.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.head_ref || 'deploy' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # ── 1. Read version & decide what this run does ───────────────────────────
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.meta.outputs.mode }}
+      version: ${{ steps.meta.outputs.version }}
+      deploy: ${{ steps.meta.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: VERSION
+          sparse-checkout-cone-mode: false
+
+      - id: meta
+        name: Read version & mode
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          INPUT_TYPE: ${{ inputs.deploy_type }}
+          INPUT_VERSION: ${{ inputs.target_version }}
+          CD_ENABLED: ${{ vars.CD_ENABLED }}
+        run: |
+          set -euo pipefail
+          mode=NORMAL
+          deploy=false
+          version=""
+
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            mode="$INPUT_TYPE"
+            deploy=true
+            if [ "$mode" = "VERSION_ONLY" ]; then
+              version="$(printf '%s' "$INPUT_VERSION" | tr -d '[:space:]')"
+              version="${version#v}"
+              if [ -z "$version" ]; then
+                echo "::error::VERSION_ONLY deployment requires target_version."
+                exit 1
+              fi
+            elif [ "$REF" != "refs/heads/main" ]; then
+              echo "::error::NORMAL deployments run from main only (got $REF). Use VERSION_ONLY to redeploy an existing tag."
+              exit 1
+            fi
+          elif [ "$EVENT" = "push" ] && [ "$CD_ENABLED" = "true" ]; then
+            deploy=true
+          fi
+
+          if [ -z "$version" ]; then
+            version="$(tr -d '[:space:]' < VERSION)"
+          fi
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Version '$version' is not MAJOR.MINOR.PATCH."
+            exit 1
+          fi
+
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+          echo "Mode: $mode · Version: $version · Deploy: $deploy"
+
+  # ── 2. Unit tests ─────────────────────────────────────────────────────────
+  test:
+    name: Unit test
+    needs: prepare
+    if: needs.prepare.outputs.mode == 'NORMAL'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: go test
+        # e2e tests are excluded by their build tag (they need a live database).
+        run: go test ./...
+
+  # ── 3. Build image (push only when deploying) ─────────────────────────────
+  build:
+    name: Build image
+    needs: [prepare, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Docker Hub
+        if: needs.prepare.outputs.deploy == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build${{ needs.prepare.outputs.deploy == 'true' && ' & push' || '' }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: ${{ needs.prepare.outputs.deploy == 'true' }}
+          tags: ${{ secrets.IMAGE_NAME || 'tmn-backend' }}:${{ needs.prepare.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ── 4. Deploy to the production server ────────────────────────────────────
+  deploy:
+    name: Deploy
+    needs: [prepare, build]
+    if: >-
+      !cancelled() &&
+      needs.prepare.outputs.deploy == 'true' &&
+      (needs.build.result == 'success' || needs.prepare.outputs.mode == 'VERSION_ONLY')
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          if [ -n "$SSH_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -p "${SSH_PORT:-22}" -H "$SSH_HOST" > ~/.ssh/known_hosts 2>/dev/null
+          fi
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Swap container
+        env:
+          IMAGE: ${{ secrets.IMAGE_NAME }}:${{ needs.prepare.outputs.version }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+        # Building photos live on the host, not in the container, whose
+        # filesystem is replaced on every deploy. The directory must exist and
+        # belong to uid 1000 (the app user) before the container mounts it, and
+        # it is deliberately NOT /home/ubuntu/building-images (that is staging's).
+        run: |
+          ssh -i ~/.ssh/id_deploy -p "${SSH_PORT:-22}" "$SSH_USER@$SSH_HOST" bash -s -- "$IMAGE" <<'REMOTE'
+          set -euo pipefail
+          IMAGE="$1"
+          sudo mkdir -p /home/ubuntu/building-images-production
+          sudo chown 1000:1000 /home/ubuntu/building-images-production
+          sudo docker pull "$IMAGE"
+          sudo docker rm -f backend || true
+          sudo docker run -dp 127.0.0.1:8080:8088 \
+            --env-file .env \
+            -e BUILDING_IMAGES_DIR=/data/building-images \
+            -v /home/ubuntu/building-images-production:/data/building-images \
+            --network global-network \
+            --name backend \
+            --restart unless-stopped \
+            "$IMAGE"
+          sleep 5
+          if [ "$(sudo docker inspect -f '{{.State.Running}}' backend)" != "true" ]; then
+            echo "Container 'backend' is not running after start:"
+            sudo docker logs --tail 50 backend || true
+            exit 1
+          fi
+          echo "backend is running $IMAGE"
+          REMOTE
+
+      - name: Summary
+        run: echo "Deployed backend **${{ needs.prepare.outputs.version }}** (${{ needs.prepare.outputs.mode }})." >> "$GITHUB_STEP_SUMMARY"
+
+  # ── 5. Tag the release & bump the minor version ───────────────────────────
+  release:
+    name: Tag & bump version
+    needs: [prepare, deploy]
+    if: needs.prepare.outputs.mode == 'NORMAL' && needs.deploy.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Tag v${{ needs.prepare.outputs.version }} & bump VERSION
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        # Pushes made with GITHUB_TOKEN never start another workflow run, and
+        # "[skip ci]" also keeps Jenkins from building the bump commit.
+        run: |
+          set -euo pipefail
+          IFS=. read -r major minor _ <<< "$VERSION"
+          next="${major}.$((minor + 1)).0"
+
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git tag -a "v$VERSION" -m "Release v$VERSION" "$GITHUB_SHA"
+
+          echo "$next" > VERSION
+          git add VERSION
+          git commit -m "ci: bump version to $next [skip ci]"
+          # main may have moved while this run was deploying.
+          git pull --rebase origin main
+
+          git push origin HEAD:main
+          git push origin "v$VERSION"
+          echo "Tagged v$VERSION and bumped VERSION to $next" >> "$GITHUB_STEP_SUMMARY"
