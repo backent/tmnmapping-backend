@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/malikabdulaziz/tmn-backend/exceptions"
 	"github.com/malikabdulaziz/tmn-backend/helpers"
@@ -22,11 +21,6 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
-const (
-	// maxWorkers defines the number of concurrent workers for building sync
-	maxWorkers = 10
-)
-
 type ServiceBuildingImpl struct {
 	DB                          *sql.DB
 	RepositoryBuildingInterface repositoriesBuilding.RepositoryBuildingInterface
@@ -34,58 +28,10 @@ type ServiceBuildingImpl struct {
 	// Needed by the spreadsheet import, which resolves a Project ID IRIS to a
 	// project and creates an empty one when the code is not known yet.
 	RepositoryBuildingProject repositoriesBuildingProject.RepositoryBuildingProjectInterface
-	ERPClient                 *erp.ERPClient
+	// The ERP feed the building sync reads. An interface so the sync can be tested
+	// without a live ERP; production passes *erp.ERPClient.
+	ERPClient ERPSource
 	Logger                    *logrus.Logger
-}
-
-// syncCounters holds thread-safe counters for sync operations
-type syncCounters struct {
-	mu           sync.Mutex
-	syncedCount  int
-	createdCount int
-	updatedCount int
-	errorCount   int
-	errors       []errorInfo
-}
-
-// errorInfo holds error information for a specific building
-type errorInfo struct {
-	buildingID   string
-	buildingName string
-	error        error
-}
-
-// incrementSynced atomically increments the synced counter
-func (c *syncCounters) incrementSynced() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.syncedCount++
-}
-
-// incrementCreated atomically increments the created counter
-func (c *syncCounters) incrementCreated() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.createdCount++
-}
-
-// incrementUpdated atomically increments the updated counter
-func (c *syncCounters) incrementUpdated() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.updatedCount++
-}
-
-// addError atomically adds an error to the error list
-func (c *syncCounters) addError(buildingID, buildingName string, err error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.errorCount++
-	c.errors = append(c.errors, errorInfo{
-		buildingID:   buildingID,
-		buildingName: buildingName,
-		error:        err,
-	})
 }
 
 func NewServiceBuildingImpl(
@@ -202,146 +148,73 @@ func trimERPBuilding(b *erp.ERPBuilding) {
 	b.BuildingType = strings.TrimSpace(b.BuildingType)
 }
 
-// SyncFromERP refreshes building PHOTOS from ERP, and nothing else.
+// groupERPBuildings gathers ERP's records by building_id, in the order ERP returns
+// them. duplicates counts the records beyond the first for an id.
 //
-// Buildings are maintained here now, by spreadsheet. This feed used to write every
-// column on a timer; left that way it would quietly revert people's uploads between
-// runs, because it ran against a table they had started editing by hand.
+// ERP holds more than one Building record for some building_ids. On 2026-12-21 there
+// were three, and they are not copies: BLDG-2025-09-03423..03425 each carry both a
+// "Wisma Atlet Kemayoran" tower and a "Wisma Atlet Pademangan" tower, with different
+// names and IRIS codes. Which one a building row follows is decided per row by
+// pickERPRecord, so it is the same every run and does not flip between the two.
 //
-// Photos are the exception: they are file paths served from ERP, and moving them
-// in-house is separate work. Until that happens the sync keeps them current and
-// touches `images` and `synced_at` only.
-//
-// A building ERP knows about but this database does not is SKIPPED, not created. The
-// spreadsheet owns which buildings exist; a feed that could still add rows would mean
-// two sources of truth for the roster, which is exactly what the cutover removes.
-//
-// Acquisitions and building proposals are no longer fetched. They supplied
-// building_status and a screen count, both of which now come from the spreadsheet.
-func (service *ServiceBuildingImpl) SyncFromERP(ctx context.Context) error {
-	service.Logger.Info("Starting building photo sync from ERP")
-
-	erpBuildings, err := service.ERPClient.FetchBuildings()
-	if err != nil {
-		service.Logger.WithError(err).Error("Failed to fetch buildings from ERP")
-
-		return err
-	}
-
-	service.Logger.WithField("count", len(erpBuildings)).Info("Fetched buildings from ERP")
-
-	erpBuildings, duplicates := dedupeERPBuildings(erpBuildings)
-	if duplicates > 0 {
-		service.Logger.WithField("duplicates", duplicates).
-			Warn("ERP returned more than one record for the same building_id")
-	}
-
-	tx, err := service.DB.Begin()
-	if err != nil {
-		return err
-	}
-	defer helpers.CommitOrRollback(tx)
-
-	var updated, unchanged, skipped, failed int
-
-	for _, erpBuilding := range erpBuildings {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-
-		trimERPBuilding(&erpBuilding)
-		if erpBuilding.BuildingId == "" {
-			skipped++
-
-			continue
-		}
-
-		existing, err := service.RepositoryBuildingInterface.FindByExternalId(ctx, tx, erpBuilding.BuildingId)
-		if err != nil {
-			// Not ours to create -- the spreadsheet decides which buildings exist.
-			skipped++
-
-			continue
-		}
-
-		images := erpImages(erpBuilding)
-		if sameImages(existing.Images, images) {
-			unchanged++
-
-			continue
-		}
-
-		encoded, err := json.Marshal(images)
-		if err != nil {
-			failed++
-
-			continue
-		}
-
-		if len(images) == 0 {
-			encoded = nil
-		}
-
-		if err := service.RepositoryBuildingInterface.UpdateImagesFromSync(ctx, tx, existing.Id, string(encoded)); err != nil {
-			service.Logger.WithFields(logrus.Fields{
-				"building_id": erpBuilding.BuildingId,
-				"error":       err.Error(),
-			}).Error("Failed to update building photos")
-			failed++
-
-			continue
-		}
-
-		updated++
-	}
-
-	service.Logger.WithFields(logrus.Fields{
-		"updated":   updated,
-		"unchanged": unchanged,
-		"skipped":   skipped,
-		"failed":    failed,
-		"total":     len(erpBuildings),
-	}).Info("Building photo sync completed")
-
-	return nil
-}
-
-// dedupeERPBuildings keeps one record per building_id, the first ERP returns.
-//
-// ERP holds more than one Building row for the same building_id -- three of them, each
-// with a different set of photos. Processing both meant writing A, then B, then A
-// again on the next run: six rows rewritten every sync forever, with updated_at
-// bouncing on a table people now edit by hand.
-//
-// First-wins rather than newest-wins because the photo fields are what differ and
-// neither record is more correct; what matters is that the same one is chosen every
-// time. ERP's ordering is stable across calls, verified 2026-09-23.
-func dedupeERPBuildings(buildings []erp.ERPBuilding) ([]erp.ERPBuilding, int) {
-	seen := make(map[string]bool, len(buildings))
-	unique := make([]erp.ERPBuilding, 0, len(buildings))
+// A record with no id is its own group: it cannot be matched to anything, and the
+// sync skips it.
+func groupERPBuildings(buildings []erp.ERPBuilding) ([][]erp.ERPBuilding, int) {
+	index := make(map[string]int, len(buildings))
+	groups := make([][]erp.ERPBuilding, 0, len(buildings))
 	duplicates := 0
 
 	for _, building := range buildings {
 		id := strings.TrimSpace(building.BuildingId)
 		if id == "" {
-			unique = append(unique, building)
+			groups = append(groups, []erp.ERPBuilding{building})
 
 			continue
 		}
 
-		if seen[id] {
+		if at, seen := index[id]; seen {
+			groups[at] = append(groups[at], building)
 			duplicates++
 
 			continue
 		}
 
-		seen[id] = true
-		unique = append(unique, building)
+		index[id] = len(groups)
+		groups = append(groups, []erp.ERPBuilding{building})
 	}
 
-	return unique, duplicates
+	return groups, duplicates
+}
+
+// pickERPRecord chooses which of ERP's records for one building_id a building row
+// follows: the one with the row's IRIS code, else the one with its name, else the
+// first ERP returns. Candidates are already trimmed.
+//
+// Matching the stored row keeps a building what it is. First-wins alone would have
+// renamed the three Wisma Atlet Pademangan towers to Kemayoran ones, leaving two
+// rows each for Kemayoran Tower 1-3 and none for Pademangan.
+func pickERPRecord(candidates []erp.ERPBuilding, stored models.Building) erp.ERPBuilding {
+	if len(candidates) == 1 {
+		return candidates[0]
+	}
+
+	if iris := strings.TrimSpace(stored.IrisCode); iris != "" {
+		for _, candidate := range candidates {
+			if candidate.IrisCode == iris {
+				return candidate
+			}
+		}
+	}
+
+	if name := strings.TrimSpace(stored.Name); name != "" {
+		for _, candidate := range candidates {
+			if candidate.BuildingName == name {
+				return candidate
+			}
+		}
+	}
+
+	return candidates[0]
 }
 
 // erpImages collects the four photo paths ERP supplies, dropping the empty ones.

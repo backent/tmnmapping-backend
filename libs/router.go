@@ -113,14 +113,9 @@ func NewRouter(
 			authMiddleware.RequireAuth(authMiddleware.RequirePermission(models.PermissionBuildingsManage)(
 				buildingMiddleware.ValidateUpdate(controllersBuilding.Update)))))
 
-	// The building form's full-record path. PUT /buildings/:id below is the older,
-	// narrow update the mapping screen uses -- it writes three columns and leaves the
-	// rest alone, which is right for an inline edit and wrong for a form.
-	router.POST("/buildings",
-		loggingMiddleware.Log(
-			authMiddleware.RequireAuth(authMiddleware.RequirePermission(models.PermissionBuildingsManage)(
-				buildingMiddleware.ValidateSave(controllersBuilding.Create)))))
-
+	// The building form. It edits only the columns ERP does not hold; buildings are
+	// created by the ERP sync, never here. PUT /buildings/:id below is the older,
+	// narrow update the mapping screen uses.
 	router.PUT("/buildings/:id/save",
 		loggingMiddleware.Log(
 			authMiddleware.RequireAuth(authMiddleware.RequirePermission(models.PermissionBuildingsManage)(
@@ -161,28 +156,15 @@ func NewRouter(
 		loggingMiddleware.Log(
 			authMiddleware.RequireAuth(authMiddleware.RequirePermission(models.PermissionBuildingsManage)(controllersBuilding.SyncManual))))
 
-	// Spreadsheet maintenance for buildings. dry_run=true previews without writing.
-	//
-	// A blank cell CLEARS on this import, unlike the price and brand imports where a
-	// blank leaves the value alone. Everything it changes is written to
-	// building_changes, which is what makes that survivable.
-	router.POST("/buildings-import",
-		loggingMiddleware.Log(
-			authMiddleware.RequireAuth(
-				authMiddleware.RequirePermission(models.PermissionBuildingsManage)(controllersBuilding.Import))))
-
+	// Read-only spreadsheet of every building. There is no import: ERP is the source
+	// of buildings, and the sync would overwrite anything a file wrote.
 	router.GET("/buildings-export",
 		loggingMiddleware.Log(
 			authMiddleware.RequireAuth(
 				authMiddleware.RequirePermission(models.PermissionBuildingsView)(controllersBuilding.Export))))
 
-	router.GET("/buildings-template",
-		loggingMiddleware.Log(
-			authMiddleware.RequireAuth(
-				authMiddleware.RequirePermission(models.PermissionBuildingsView)(controllersBuilding.Template))))
-
-	// The recovery path after a destructive upload, so it is readable by anyone who
-	// can read buildings rather than gated behind manage.
+	// A building's history: what the ERP sync and the form changed, and when.
+	// Readable by anyone who can read buildings rather than gated behind manage.
 	router.GET("/buildings/:id/changes",
 		loggingMiddleware.Log(
 			authMiddleware.RequireAuth(
