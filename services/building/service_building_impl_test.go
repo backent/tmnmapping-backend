@@ -19,7 +19,7 @@ import (
 )
 
 // newBuildingService wires up ServiceBuildingImpl for tests.
-// ERPClient is nil — SyncFromERP tests are out of scope (ERPClient is a concrete type).
+// ERPClient is nil: the sync has its own tests with a fake ERP (sync_erp_service_test.go).
 func newBuildingService(
 	db *sql.DB,
 	repoBuilding *mocks.MockRepositoryBuilding,

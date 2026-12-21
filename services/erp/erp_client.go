@@ -141,6 +141,57 @@ func (c *ERPClient) FetchBuildings() ([]ERPBuilding, error) {
 	return erpResponse.Data, nil
 }
 
+// FetchAcquisitions fetches every Acquisition from the ERP API.
+//
+// The building sync needs one thing from it: the workflow_state of each project's
+// latest acquisition, which becomes the building's building_status. Each record's
+// RawJSON holds the full original object.
+func (c *ERPClient) FetchAcquisitions() ([]ERPAcquisition, error) {
+	url := fmt.Sprintf("%s/api/resource/Acquisition?fields=[\"*\"]&limit_page_length=99999", c.BaseURL)
+
+	req, err := http.NewRequest("GET", url, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+
+	if c.APIKey != "" && c.APISecret != "" {
+		req.Header.Set("Authorization", fmt.Sprintf("Token %s:%s", c.APIKey, c.APISecret))
+	}
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch acquisitions from ERP: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("ERP API returned status %d", resp.StatusCode)
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read ERP response body: %w", err)
+	}
+
+	var raw erpRawResponse
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, fmt.Errorf("failed to decode ERP acquisition response: %w", err)
+	}
+
+	result := make([]ERPAcquisition, 0, len(raw.Data))
+	for _, item := range raw.Data {
+		var a ERPAcquisition
+		if err := json.Unmarshal(item, &a); err != nil {
+			continue
+		}
+		a.RawJSON = item
+		result = append(result, a)
+	}
+
+	return result, nil
+}
+
 // FetchLOIs fetches all Letters of Intent from the ERP API.
 // Each record's RawJSON field contains the full original JSON object (all fields).
 func (c *ERPClient) FetchLOIs() ([]ERPLetterOfIntent, error) {

@@ -67,8 +67,8 @@ func (m *BuildingMiddleware) ValidateUpdate(next httprouter.Handle) httprouter.H
 	}
 }
 
-// ValidateSave serves create and update alike: the building form REPLACES the record,
-// so both send every column it owns and a blank clears it.
+// ValidateSave checks the building form's payload: the project link and the three
+// local columns, the only ones the form may change.
 func (m *BuildingMiddleware) ValidateSave(next httprouter.Handle) httprouter.Handle {
 	return func(w http.ResponseWriter, r *http.Request, p httprouter.Params) {
 		var req webBuilding.SaveBuildingRequest

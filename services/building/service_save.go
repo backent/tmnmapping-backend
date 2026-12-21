@@ -16,36 +16,11 @@ import (
 // Buildings used to arrive only from ERP, so there was no create path at all -- the
 // form could edit three columns and nothing else. The spreadsheet owns them now, and
 // a person adding one building should not have to prepare a file to do it.
-func (service *ServiceBuildingImpl) Create(ctx context.Context, request webBuilding.SaveBuildingRequest, actor Actor) webBuilding.BuildingResponse {
-	tx, err := service.DB.Begin()
-	helpers.PanicIfError(err)
-	defer helpers.CommitOrRollback(tx)
-
-	building := requestToBuilding(request)
-
-	service.assertCodeFree(ctx, tx, building.ExternalBuildingId, 0)
-	service.assertIrisFree(ctx, tx, building.IrisCode, 0)
-	service.linkProject(ctx, tx, &building, request.ProjectIdIris, actor)
-
-	created, err := service.RepositoryBuildingInterface.Create(ctx, tx, building)
-	helpers.PanicIfError(err)
-
-	helpers.PanicIfError(service.RepositoryBuildingInterface.RecordChanges(ctx, tx,
-		[]models.BuildingChange{CreationChange(created, actor, models.BuildingSourceForm, "")}))
-
-	return service.responseById(ctx, tx, created.Id)
-}
-
-// Save replaces a building from the form.
+// Save edits a building from the form: the project link, sellable, connectivity and
+// resource_type -- the columns ERP does not hold. Everything else is the ERP sync's
+// and is carried over from the stored row untouched, whatever the request held.
 //
-// This is not the old Update, which wrote sellable, connectivity and resource_type
-// and left everything else alone -- that was right when ERP owned the row. The form
-// now REPLACES the record, so a blank clears, exactly as a blank cell does on the
-// import. Two ways of editing the same building must not disagree about what an empty
-// field means.
-//
-// Photos are carried across: the ERP sync owns them and the form does not offer them,
-// so a save must not blank what it never showed.
+// A save that changes nothing leaves no trace: no write, no audit row, no updated_at.
 func (service *ServiceBuildingImpl) Save(ctx context.Context, request webBuilding.SaveBuildingRequest, id int, actor Actor) webBuilding.BuildingResponse {
 	tx, err := service.DB.Begin()
 	helpers.PanicIfError(err)
@@ -57,18 +32,11 @@ func (service *ServiceBuildingImpl) Save(ctx context.Context, request webBuildin
 	}
 	helpers.PanicIfError(err)
 
-	updated := requestToBuilding(request)
-	updated.Id = existing.Id
-	updated.Images = existing.Images
-
-	service.assertCodeFree(ctx, tx, updated.ExternalBuildingId, id)
-	service.assertIrisFree(ctx, tx, updated.IrisCode, id)
+	updated := applySaveRequest(existing, request)
 	service.linkProject(ctx, tx, &updated, request.ProjectIdIris, actor)
 
 	changes := DiffBuildings(existing, updated, actor, models.BuildingSourceForm, "")
 	if len(changes) == 0 {
-		// A save that changes nothing leaves no trace: no write, no audit row, no
-		// updated_at. Otherwise the history fills with edits nobody made.
 		return service.responseById(ctx, tx, id)
 	}
 
@@ -78,6 +46,17 @@ func (service *ServiceBuildingImpl) Save(ctx context.Context, request webBuildin
 	helpers.PanicIfError(service.RepositoryBuildingInterface.RecordChanges(ctx, tx, changes))
 
 	return service.responseById(ctx, tx, id)
+}
+
+// applySaveRequest returns the stored building with the form's three local columns
+// applied. The project link is resolved separately, because it needs the database.
+func applySaveRequest(existing models.Building, request webBuilding.SaveBuildingRequest) models.Building {
+	updated := existing
+	updated.Sellable = strings.TrimSpace(request.Sellable)
+	updated.Connectivity = strings.TrimSpace(request.Connectivity)
+	updated.ResourceType = strings.TrimSpace(request.ResourceType)
+
+	return updated
 }
 
 // linkProject resolves the project CODE the form sends. An unknown code raises an
@@ -100,32 +79,6 @@ func (service *ServiceBuildingImpl) linkProject(ctx context.Context, tx *sql.Tx,
 	building.ProjectIdIris = code
 }
 
-// assertCodeFree rejects a Building Code already used by another building. The unique
-// index would catch it too, but as a 500 naming a constraint; this names the field.
-func (service *ServiceBuildingImpl) assertCodeFree(ctx context.Context, tx *sql.Tx, code string, selfId int) {
-	if strings.TrimSpace(code) == "" {
-		return
-	}
-
-	existing, err := service.RepositoryBuildingInterface.FindByExternalId(ctx, tx, code)
-	if err == nil && existing.Id != selfId {
-		panic(exceptions.NewBadRequest("Building Code " + code + " already belongs to another building"))
-	}
-}
-
-// assertIrisFree does the same for the IRIS Code, which must be unique when present
-// because the price import looks buildings up by it.
-func (service *ServiceBuildingImpl) assertIrisFree(ctx context.Context, tx *sql.Tx, iris string, selfId int) {
-	if strings.TrimSpace(iris) == "" {
-		return
-	}
-
-	existing, err := service.RepositoryBuildingInterface.FindByIrisCode(ctx, tx, iris)
-	if err == nil && existing.Id != selfId {
-		panic(exceptions.NewBadRequest("IRIS Code " + iris + " already belongs to another building"))
-	}
-}
-
 func (service *ServiceBuildingImpl) responseById(ctx context.Context, tx *sql.Tx, id int) webBuilding.BuildingResponse {
 	building, err := service.RepositoryBuildingInterface.FindById(ctx, tx, id)
 	if err != nil {
@@ -133,46 +86,4 @@ func (service *ServiceBuildingImpl) responseById(ctx context.Context, tx *sql.Tx
 	}
 
 	return webBuilding.BuildingModelToBuildingResponse(building)
-}
-
-// requestToBuilding maps the form payload, deriving what must not be typed.
-func requestToBuilding(request webBuilding.SaveBuildingRequest) models.Building {
-	building := models.Building{
-		ExternalBuildingId: strings.TrimSpace(request.ExternalBuildingId),
-		Name:               strings.TrimSpace(request.Name),
-		IrisCode:           strings.TrimSpace(request.IrisCode),
-		Latitude:           request.Latitude,
-		Longitude:          request.Longitude,
-		Subdistrict:        strings.TrimSpace(request.Subdistrict),
-		Citytown:           strings.TrimSpace(request.Citytown),
-		Province:           strings.TrimSpace(request.Province),
-		CbdArea:            strings.TrimSpace(request.CbdArea),
-		// Canonicalised as the import does, and a blank stays blank rather than
-		// becoming "Other".
-		BuildingType:        canonicalTypeOrBlank(request.BuildingType),
-		GradeResource:       strings.TrimSpace(request.GradeResource),
-		CompletionYear:      request.CompletionYear,
-		CompetitorPresence:  request.CompetitorPresence,
-		CompetitorExclusive: request.CompetitorExclusive,
-		Audience:            request.Audience,
-		Impression:          request.Impression,
-		Sellable:            strings.TrimSpace(request.Sellable),
-		Connectivity:        strings.TrimSpace(request.Connectivity),
-		ResourceType:        strings.TrimSpace(request.ResourceType),
-	}
-
-	// An unfamiliar status is accepted and stored as written, as on the import: ERP
-	// adds statuses without warning and only the map's progress filter is affected.
-	building.BuildingStatus, _ = CanonicalBuildingStatus(request.BuildingStatus)
-
-	// competitor_location has never been anything but a duplicate of presence, and
-	// the map filters on it. Kept in step rather than left to diverge.
-	building.CompetitorLocation = building.CompetitorPresence
-
-	// Derived, never typed: one source of truth, so the form cannot disagree with the
-	// status and competitor fields it is calculated from.
-	building.LcdPresenceStatus = calculateLcdPresenceStatus(
-		building.CompetitorPresence, building.CompetitorExclusive, building.BuildingStatus)
-
-	return building
 }

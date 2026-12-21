@@ -51,42 +51,64 @@ func TestSameImages_OnlyWritesWhenThePhotosMoved(t *testing.T) {
 		"no photos either way is not a change")
 }
 
-// ERP holds more than one Building row for the same building_id -- three of them,
-// each with a different set of photos. Processing both wrote A, then B, then A again
-// next run: six rows rewritten on every sync forever, with updated_at bouncing on a
-// table people now edit by hand. Verified against the live ERP on 2026-09-23.
-func TestDedupeERPBuildings_KeepsTheFirstRecordPerId(t *testing.T) {
-	unique, duplicates := dedupeERPBuildings([]erp.ERPBuilding{
-		{BuildingId: "BLDG-1", FrontSidePhoto: "/first.jpg"},
-		{BuildingId: "BLDG-2", FrontSidePhoto: "/other.jpg"},
-		{BuildingId: "BLDG-1", FrontSidePhoto: "/second.jpg"},
+// ERP holds more than one record for some building_ids. They are grouped, in ERP's
+// order, so the sync can pick the one that matches the stored row.
+func TestGroupERPBuildings_GathersRecordsPerId(t *testing.T) {
+	groups, duplicates := groupERPBuildings([]erp.ERPBuilding{
+		{BuildingId: "BLDG-1", BuildingName: "first"},
+		{BuildingId: "BLDG-2", BuildingName: "other"},
+		{BuildingId: "BLDG-1", BuildingName: "second"},
 	})
 
 	assert.Equal(t, 1, duplicates)
-	assert.Len(t, unique, 2)
-	assert.Equal(t, "/first.jpg", unique[0].FrontSidePhoto,
-		"first wins, and must win the same way every run")
-	assert.Equal(t, "BLDG-2", unique[1].BuildingId)
+	assert.Len(t, groups, 2)
+	assert.Equal(t, "first", groups[0][0].BuildingName, "ERP's order is kept")
+	assert.Equal(t, "second", groups[0][1].BuildingName)
+	assert.Equal(t, "BLDG-2", groups[1][0].BuildingId)
 }
 
-// Whitespace must not make one record look like two.
-func TestDedupeERPBuildings_MatchesOnTrimmedId(t *testing.T) {
-	unique, duplicates := dedupeERPBuildings([]erp.ERPBuilding{
+// Whitespace must not make one id look like two.
+func TestGroupERPBuildings_MatchesOnTrimmedId(t *testing.T) {
+	groups, duplicates := groupERPBuildings([]erp.ERPBuilding{
 		{BuildingId: "BLDG-1"},
 		{BuildingId: " BLDG-1 "},
 	})
 
 	assert.Equal(t, 1, duplicates)
-	assert.Len(t, unique, 1)
+	assert.Len(t, groups, 1)
 }
 
-// A record with no id cannot be deduped and is left for the sync to skip, rather than
-// collapsing every such record into one.
-func TestDedupeERPBuildings_KeepsUnidentifiedRecords(t *testing.T) {
-	unique, duplicates := dedupeERPBuildings([]erp.ERPBuilding{
+// A record with no id cannot be matched to anything, so each stays on its own for
+// the sync to skip, rather than every such record collapsing into one.
+func TestGroupERPBuildings_KeepsUnidentifiedRecordsApart(t *testing.T) {
+	groups, duplicates := groupERPBuildings([]erp.ERPBuilding{
 		{BuildingId: ""}, {BuildingId: ""},
 	})
 
 	assert.Equal(t, 0, duplicates)
-	assert.Len(t, unique, 2)
+	assert.Len(t, groups, 2)
+}
+
+// The case found on 2026-12-21: one building_id holding two different towers.
+var wismaAtlet = []erp.ERPBuilding{
+	{BuildingId: "BLDG-2025-09-03423", BuildingName: "Wisma Atlet Kemayoran - Tower 1", IrisCode: "B000991"},
+	{BuildingId: "BLDG-2025-09-03423", BuildingName: "Wisma Atlet Pademangan - Tower 1", IrisCode: "B000998"},
+}
+
+func TestPickERPRecord_FollowsTheStoredIrisCode(t *testing.T) {
+	picked := pickERPRecord(wismaAtlet, models.Building{IrisCode: "B000998", Name: "anything"})
+
+	assert.Equal(t, "Wisma Atlet Pademangan - Tower 1", picked.BuildingName,
+		"the row stays the tower it is, not the one ERP lists first")
+}
+
+func TestPickERPRecord_FallsBackToTheName(t *testing.T) {
+	picked := pickERPRecord(wismaAtlet, models.Building{Name: "Wisma Atlet Pademangan - Tower 1"})
+
+	assert.Equal(t, "B000998", picked.IrisCode)
+}
+
+func TestPickERPRecord_OtherwiseTheFirst(t *testing.T) {
+	assert.Equal(t, "B000991", pickERPRecord(wismaAtlet, models.Building{}).IrisCode)
+	assert.Equal(t, "B000991", pickERPRecord(wismaAtlet, models.Building{IrisCode: "B999999"}).IrisCode)
 }
