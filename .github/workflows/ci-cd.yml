@@ -5,7 +5,11 @@
 #                            tag & bump VERSION when the repo variable
 #                            CD_ENABLED is "true" (leave it unset while Jenkins
 #                            still deploys, or every merge deploys twice)
-#   workflow_dispatch        NORMAL       = full build & deploy (main only)
+#   workflow_dispatch        environment  = production (default) or staging
+#                            NORMAL       = full build & deploy. Production: main
+#                                           only, then tag & bump VERSION. Staging:
+#                                           any branch, image <VERSION>-staging.gh<run>,
+#                                           no tag and no bump
 #                            VERSION_ONLY = redeploy an already-pushed image tag
 #                                           (rollback); no build, push or bump
 #
@@ -22,23 +26,28 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      environment:
+        description: "Where to deploy. production = tmnmapping.com (NORMAL from main only, bumps VERSION). staging = dev.tmnmapping.com (any branch, never bumps VERSION)."
+        type: choice
+        options: [production, staging]
+        default: production
       deploy_type:
         description: "NORMAL = full build & deploy. VERSION_ONLY = only switch the server to target_version (no build/push/bump)."
         type: choice
         options: [NORMAL, VERSION_ONLY]
         default: NORMAL
       target_version:
-        description: "Image tag to deploy when deploy_type = VERSION_ONLY (e.g. 2.32.0). Leave empty for NORMAL."
+        description: "Image tag to deploy when deploy_type = VERSION_ONLY (e.g. 2.32.0, or 2.32.0-staging.gh12 on staging). Leave empty for NORMAL."
         type: string
         required: false
 
 permissions:
   contents: read
 
-# PRs: a new push cancels the older run. main and manual deploys: queued, never
-# cancelled mid-deploy.
+# PRs: a new push cancels the older run. Deploys: queued per environment, never
+# cancelled mid-deploy, so a staging deploy does not wait behind production.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.head_ref || 'deploy' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.head_ref || format('deploy-{0}', inputs.environment || 'production') }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -48,7 +57,9 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       mode: ${{ steps.meta.outputs.mode }}
+      environment: ${{ steps.meta.outputs.environment }}
       version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
       deploy: ${{ steps.meta.outputs.deploy }}
     steps:
       - uses: actions/checkout@v4
@@ -62,45 +73,72 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
+          INPUT_ENVIRONMENT: ${{ inputs.environment }}
           INPUT_TYPE: ${{ inputs.deploy_type }}
+          RUN_NUMBER: ${{ github.run_number }}
           INPUT_VERSION: ${{ inputs.target_version }}
           CD_ENABLED: ${{ vars.CD_ENABLED }}
         run: |
           set -euo pipefail
           mode=NORMAL
+          environment=production
           deploy=false
-          version=""
+          tag=""
 
           if [ "$EVENT" = "workflow_dispatch" ]; then
             mode="$INPUT_TYPE"
+            environment="${INPUT_ENVIRONMENT:-production}"
             deploy=true
             if [ "$mode" = "VERSION_ONLY" ]; then
-              version="$(printf '%s' "$INPUT_VERSION" | tr -d '[:space:]')"
-              version="${version#v}"
-              if [ -z "$version" ]; then
+              tag="$(printf '%s' "$INPUT_VERSION" | tr -d '[:space:]')"
+              tag="${tag#v}"
+              if [ -z "$tag" ]; then
                 echo "::error::VERSION_ONLY deployment requires target_version."
                 exit 1
               fi
-            elif [ "$REF" != "refs/heads/main" ]; then
-              echo "::error::NORMAL deployments run from main only (got $REF). Use VERSION_ONLY to redeploy an existing tag."
+            elif [ "$environment" = "production" ] && [ "$REF" != "refs/heads/main" ]; then
+              echo "::error::NORMAL production deployments run from main only (got $REF). Deploy the branch to staging, or use VERSION_ONLY to redeploy an existing tag."
               exit 1
             fi
           elif [ "$EVENT" = "push" ] && [ "$CD_ENABLED" = "true" ]; then
             deploy=true
           fi
 
-          if [ -z "$version" ]; then
-            version="$(tr -d '[:space:]' < VERSION)"
-          fi
+          version="$(tr -d '[:space:]' < VERSION)"
           if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::Version '$version' is not MAJOR.MINOR.PATCH."
+            echo "::error::VERSION '$version' is not MAJOR.MINOR.PATCH."
             exit 1
           fi
 
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
-          echo "Mode: $mode · Version: $version · Deploy: $deploy"
+          if [ -z "$tag" ]; then
+            # Staging images carry the run number and never touch VERSION, so
+            # deploying a branch to staging leaves no trace in the release history.
+            # "gh" keeps them apart from the <VERSION>-staging.N tags deploy.sh pushes.
+            if [ "$environment" = "staging" ]; then
+              tag="$version-staging.gh$RUN_NUMBER"
+            else
+              tag="$version"
+            fi
+          fi
+
+          if [ "$environment" = "production" ]; then
+            tag_pattern='^[0-9]+\.[0-9]+\.[0-9]+$'
+          else
+            tag_pattern='^[0-9]+\.[0-9]+\.[0-9]+(-staging\.[0-9A-Za-z.]+)?$'
+          fi
+          if ! printf '%s' "$tag" | grep -Eq "$tag_pattern"; then
+            echo "::error::Image tag '$tag' is not valid for $environment."
+            exit 1
+          fi
+
+          {
+            echo "mode=$mode"
+            echo "environment=$environment"
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "deploy=$deploy"
+          } >> "$GITHUB_OUTPUT"
+          echo "Mode: $mode · Environment: $environment · Image tag: $tag · Deploy: $deploy"
 
   # ── 2. Unit tests ─────────────────────────────────────────────────────────
   test:
@@ -143,11 +181,11 @@ jobs:
           context: .
           platforms: linux/amd64
           push: ${{ needs.prepare.outputs.deploy == 'true' }}
-          tags: ${{ secrets.IMAGE_NAME || 'tmn-backend' }}:${{ needs.prepare.outputs.version }}
+          tags: ${{ secrets.IMAGE_NAME || 'tmn-backend' }}:${{ needs.prepare.outputs.tag }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # ── 4. Deploy to the production server ────────────────────────────────────
+  # ── 4. Deploy to the server: production or staging ───────────────────────
   deploy:
     name: Deploy
     needs: [prepare, build]
@@ -156,7 +194,7 @@ jobs:
       needs.prepare.outputs.deploy == 'true' &&
       (needs.build.result == 'success' || needs.prepare.outputs.mode == 'VERSION_ONLY')
     runs-on: ubuntu-latest
-    environment: production
+    environment: ${{ needs.prepare.outputs.environment }}
     steps:
       - name: Configure SSH
         env:
@@ -178,47 +216,81 @@ jobs:
 
       - name: Swap container
         env:
-          IMAGE: ${{ secrets.IMAGE_NAME }}:${{ needs.prepare.outputs.version }}
+          IMAGE: ${{ secrets.IMAGE_NAME }}:${{ needs.prepare.outputs.tag }}
+          TARGET: ${{ needs.prepare.outputs.environment }}
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_PORT: ${{ secrets.SSH_PORT }}
         # Building photos live on the host, not in the container, whose
         # filesystem is replaced on every deploy. The directory must exist and
-        # belong to uid 1000 (the app user) before the container mounts it, and
-        # it is deliberately NOT /home/ubuntu/building-images (that is staging's).
+        # belong to uid 1000 (the app user) before the container mounts it.
+        # Production uses /home/ubuntu/building-images-production, staging
+        # /home/ubuntu/building-images; they must never be swapped.
+        #
+        # Staging flags match .claude/skills/deploy-staging/deploy.sh. The
+        # --network-alias backend is required: the staging frontend's nginx
+        # proxies to backend:8088 and crash-loops without it.
         run: |
-          ssh -i ~/.ssh/id_deploy -p "${SSH_PORT:-22}" "$SSH_USER@$SSH_HOST" bash -s -- "$IMAGE" <<'REMOTE'
+          ssh -i ~/.ssh/id_deploy -p "${SSH_PORT:-22}" "$SSH_USER@$SSH_HOST" bash -s -- "$IMAGE" "$TARGET" <<'REMOTE'
           set -euo pipefail
           IMAGE="$1"
-          sudo mkdir -p /home/ubuntu/building-images-production
-          sudo chown 1000:1000 /home/ubuntu/building-images-production
-          sudo docker pull "$IMAGE"
-          sudo docker rm -f backend || true
-          sudo docker run -dp 127.0.0.1:8080:8088 \
-            --env-file .env \
-            -e BUILDING_IMAGES_DIR=/data/building-images \
-            -v /home/ubuntu/building-images-production:/data/building-images \
-            --network global-network \
-            --name backend \
-            --restart unless-stopped \
-            "$IMAGE"
+          TARGET="$2"
+          if [ "$TARGET" = "staging" ]; then
+            NAME=backend-staging
+            if [ "$(sudo docker inspect -f '{{.State.Running}}' postgres-staging 2>/dev/null)" != "true" ]; then
+              echo "Staging is down: postgres-staging is not running. Bring staging back first (top of docs/STAGING_DEPLOYMENT.md)."
+              exit 1
+            fi
+            sudo mkdir -p /home/ubuntu/building-images
+            sudo chown 1000:1000 /home/ubuntu/building-images
+            sudo docker pull "$IMAGE"
+            sudo docker rm -f "$NAME" || true
+            sudo docker run -d -p 127.0.0.1:8081:8088 \
+              --env-file /home/ubuntu/.env.staging \
+              -e BUILDING_IMAGES_DIR=/data/building-images \
+              -v /home/ubuntu/building-images:/data/building-images \
+              --network staging-network \
+              --network-alias backend \
+              --name "$NAME" \
+              --restart unless-stopped \
+              "$IMAGE"
+          else
+            NAME=backend
+            sudo mkdir -p /home/ubuntu/building-images-production
+            sudo chown 1000:1000 /home/ubuntu/building-images-production
+            sudo docker pull "$IMAGE"
+            sudo docker rm -f "$NAME" || true
+            sudo docker run -dp 127.0.0.1:8080:8088 \
+              --env-file .env \
+              -e BUILDING_IMAGES_DIR=/data/building-images \
+              -v /home/ubuntu/building-images-production:/data/building-images \
+              --network global-network \
+              --name "$NAME" \
+              --restart unless-stopped \
+              "$IMAGE"
+          fi
           sleep 5
-          if [ "$(sudo docker inspect -f '{{.State.Running}}' backend)" != "true" ]; then
-            echo "Container 'backend' is not running after start:"
-            sudo docker logs --tail 50 backend || true
+          if [ "$(sudo docker inspect -f '{{.State.Running}}' "$NAME")" != "true" ]; then
+            echo "Container '$NAME' is not running after start:"
+            sudo docker logs --tail 50 "$NAME" || true
             exit 1
           fi
-          echo "backend is running $IMAGE"
+          echo "$NAME is running $IMAGE"
           REMOTE
 
       - name: Summary
-        run: echo "Deployed backend **${{ needs.prepare.outputs.version }}** (${{ needs.prepare.outputs.mode }})." >> "$GITHUB_STEP_SUMMARY"
+        run: echo "Deployed backend **${{ needs.prepare.outputs.tag }}** to **${{ needs.prepare.outputs.environment }}** (${{ needs.prepare.outputs.mode }})." >> "$GITHUB_STEP_SUMMARY"
 
-  # ── 5. Tag the release & bump the minor version ───────────────────────────
+  # ── 5. Tag the release & bump the minor version (production only) ─────────
+  # A staging deploy never tags or bumps VERSION: its image tag already says
+  # which run built it, and a branch on staging is not a release.
   release:
     name: Tag & bump version
     needs: [prepare, deploy]
-    if: needs.prepare.outputs.mode == 'NORMAL' && needs.deploy.result == 'success'
+    if: >-
+      needs.prepare.outputs.mode == 'NORMAL' &&
+      needs.prepare.outputs.environment == 'production' &&
+      needs.deploy.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
