@@ -245,7 +245,8 @@ func (s *ServiceQuotationImpl) Create(ctx context.Context, request webQuotation.
 	// The seller's wording, which the wizard prefills from the brand; failing that the
 	// brand's own terms, then the template's (2026-11-27).
 	paymentTerms := initialPaymentTerms(request.PaymentTerms, brand)
-	termsConditions := initialTermsConditions(request.TermsConditions, brand.TermsConditions)
+	termsConditions := initialTermsConditions(request.TermsConditions, brand.TermsConditions,
+		func() string { return s.masterTermsConditions(ctx, tx) })
 
 	lines := s.buildLines(ctx, tx, request.Placement, request.Bonus, request.Discount)
 

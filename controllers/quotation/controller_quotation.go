@@ -25,6 +25,8 @@ type ControllerQuotationInterface interface {
 	PreviewPricing(w http.ResponseWriter, r *http.Request, p httprouter.Params)
 	DashboardCounts(w http.ResponseWriter, r *http.Request, p httprouter.Params)
 	ApprovalSignature(w http.ResponseWriter, r *http.Request, p httprouter.Params)
+	FindTermsMaster(w http.ResponseWriter, r *http.Request, p httprouter.Params)
+	SaveTermsMaster(w http.ResponseWriter, r *http.Request, p httprouter.Params)
 }
 
 type ControllerQuotationImpl struct {
@@ -137,4 +139,17 @@ func (c *ControllerQuotationImpl) ApprovalSignature(w http.ResponseWriter, r *ht
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(content)
+}
+
+// FindTermsMaster serves the master Terms & Conditions (2026-12-23).
+func (c *ControllerQuotationImpl) FindTermsMaster(w http.ResponseWriter, r *http.Request, p httprouter.Params) {
+	resp := c.service.FindTermsMaster(r.Context())
+	helpers.ReturnReponseJSON(w, web.WebResponse{Status: "OK", Code: http.StatusOK, Data: resp})
+}
+
+// SaveTermsMaster replaces the master Terms & Conditions.
+func (c *ControllerQuotationImpl) SaveTermsMaster(w http.ResponseWriter, r *http.Request, p httprouter.Params) {
+	request := r.Context().Value(helpers.ContextKey("termsMasterRequest")).(webQuotation.TermsMasterRequest)
+	resp := c.service.SaveTermsMaster(r.Context(), request, actorOf(r))
+	helpers.ReturnReponseJSON(w, web.WebResponse{Status: "OK", Code: http.StatusOK, Data: resp})
 }

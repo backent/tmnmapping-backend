@@ -28,4 +28,8 @@ type ServiceQuotationInterface interface {
 
 	PreviewPricing(ctx context.Context, request webQuotation.PricingPreviewRequest, actor Actor) webQuotation.PricingPreviewResponse
 	DashboardCounts(ctx context.Context, actor Actor, everyone bool) webQuotation.DashboardCounts
+
+	// The master Terms & Conditions (2026-12-23).
+	FindTermsMaster(ctx context.Context) webQuotation.TermsMasterResponse
+	SaveTermsMaster(ctx context.Context, request webQuotation.TermsMasterRequest, actor Actor) webQuotation.TermsMasterResponse
 }
