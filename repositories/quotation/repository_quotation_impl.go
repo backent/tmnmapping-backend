@@ -29,12 +29,12 @@ const validUntilColumn = "to_char(q.valid_until, 'YYYY-MM-DD')"
 var quotationSelect = `SELECT q.id, q.quote_number,
 	q.sales_user_id, su.username, su.name, su.role,
 	q.created_by_user_id, cu.name,
-	q.customer_id, c.code, c.name,
+	q.customer_id, c.code, c.name, c.tax_id,
 	q.brand_id, b.code, b.name,
 	q.rate_card_version_id, rc.version_code,
 	q.attention_to, q.job_title, q.contact_phone, q.contact_email,
 	q.campaign_year, ` + validUntilColumn + `,
-	q.discount, q.tax_rate, q.payment_terms, q.status, q.required_approver_user_id, au.name, COALESCE(au.job_title, ''), q.version,
+	q.discount, q.tax_rate, q.payment_terms, q.terms_conditions, q.status, q.required_approver_user_id, au.name, COALESCE(au.job_title, ''), q.version,
 	q.placement_gross, q.placement_discount_amount, q.placement_net,
 	q.bonus_gross, q.bonus_net, q.total_gross, q.total_net,
 	q.effective_discount_amount, q.effective_discount_rate,
@@ -75,12 +75,12 @@ func scanQuotation(rows *sql.Rows) (models.Quotation, error) {
 	err := rows.Scan(&n.Id, &n.QuoteNumber,
 		&n.SalesUserId, &n.SalesUsername, &n.SalesName, &n.SalesRole,
 		&n.CreatedByUserId, &n.CreatedByName,
-		&n.CustomerId, &n.CustomerCode, &n.CustomerName,
+		&n.CustomerId, &n.CustomerCode, &n.CustomerName, &n.CustomerTaxId,
 		&n.BrandId, &n.BrandCode, &n.BrandName,
 		&n.RateCardVersionId, &n.RateCardVersionCode,
 		&n.AttentionTo, &n.JobTitle, &n.ContactPhone, &n.ContactEmail,
 		&n.CampaignYear, &n.ValidUntil,
-		&n.Discount, &n.TaxRate, &n.PaymentTerms, &n.Status, &n.RequiredApproverUserId, &n.RequiredApproverName, &n.RequiredApproverJobTitle, &n.Version,
+		&n.Discount, &n.TaxRate, &n.PaymentTerms, &n.TermsConditions, &n.Status, &n.RequiredApproverUserId, &n.RequiredApproverName, &n.RequiredApproverJobTitle, &n.Version,
 		&n.PlacementGross, &n.PlacementDiscountAmount, &n.PlacementNet,
 		&n.BonusGross, &n.BonusNet, &n.TotalGross, &n.TotalNet,
 		&n.EffectiveDiscountAmount, &n.EffectiveDiscountRate,
@@ -146,13 +146,13 @@ func buildScope(scope ListScope, startAt int) (string, []interface{}) {
 func (r *RepositoryQuotationImpl) Create(ctx context.Context, tx *sql.Tx, q models.Quotation) (models.Quotation, error) {
 	SQL := `INSERT INTO ` + models.QuotationTable + ` (quote_number, sales_user_id, created_by_user_id,
 		customer_id, brand_id, rate_card_version_id, attention_to, job_title, contact_phone, contact_email,
-		campaign_year, valid_until, discount, tax_rate, payment_terms, status)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+		campaign_year, valid_until, discount, tax_rate, payment_terms, terms_conditions, status)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
 		RETURNING id, created_at, updated_at`
 	err := tx.QueryRowContext(ctx, SQL,
 		q.QuoteNumber, q.SalesUserId, q.CreatedByUserId, q.CustomerId, q.BrandId,
 		nullIfZero(q.RateCardVersionId), q.AttentionTo, q.JobTitle, q.ContactPhone, q.ContactEmail,
-		nullIfZero(q.CampaignYear), nullIfEmpty(q.ValidUntil), q.Discount, q.TaxRate, q.PaymentTerms, q.Status,
+		nullIfZero(q.CampaignYear), nullIfEmpty(q.ValidUntil), q.Discount, q.TaxRate, q.PaymentTerms, q.TermsConditions, q.Status,
 	).Scan(&q.Id, &q.CreatedAt, &q.UpdatedAt)
 
 	return q, err
@@ -228,11 +228,11 @@ func (r *RepositoryQuotationImpl) UpdateDraft(ctx context.Context, tx *sql.Tx, q
 	SQL := `UPDATE ` + models.QuotationTable + ` SET customer_id = $1, brand_id = $2,
 		attention_to = $3, job_title = $4, contact_phone = $5, contact_email = $6,
 		campaign_year = $7, valid_until = $8, discount = $9, tax_rate = $10, payment_terms = $11,
-		updated_at = $12
-		WHERE id = $13`
+		terms_conditions = $12, updated_at = $13
+		WHERE id = $14`
 	_, err := tx.ExecContext(ctx, SQL, q.CustomerId, q.BrandId, q.AttentionTo, q.JobTitle,
 		q.ContactPhone, q.ContactEmail, nullIfZero(q.CampaignYear), nullIfEmpty(q.ValidUntil),
-		q.Discount, q.TaxRate, q.PaymentTerms, time.Now(), q.Id)
+		q.Discount, q.TaxRate, q.PaymentTerms, q.TermsConditions, time.Now(), q.Id)
 
 	return err
 }

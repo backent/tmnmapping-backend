@@ -98,6 +98,11 @@ type CreateQuotationRequest struct {
 	// At most 500 characters (2026-11-27, was 2000), the same cap as a customer's terms.
 	PaymentTerms string `json:"payment_terms" validate:"omitempty,max=500"`
 
+	// TermsConditions is the Terms & Conditions text, one clause per line
+	// (2026-12-23), handled as PaymentTerms is: left empty, a new quotation gets the
+	// brand's clauses or the template's, and an existing one keeps what it has.
+	TermsConditions string `json:"terms_conditions" validate:"omitempty,max=3000"`
+
 	// Placement and Bonus are each a list of lines. Placement is required on submit, not
 	// on save, so a draft may hold none.
 	Placement SelectionLines `json:"placement"`
@@ -234,8 +239,11 @@ type QuotationResponse struct {
 
 	CustomerId   int    `json:"customer_id"`
 	CustomerName string `json:"customer_name"`
-	BrandId      int    `json:"brand_id"`
-	BrandName    string `json:"brand_name"`
+	// CustomerTaxId is the customer's current Tax ID (NPWP), "" when none
+	// (2026-12-23). The document prints it under the company name.
+	CustomerTaxId string `json:"customer_tax_id"`
+	BrandId       int    `json:"brand_id"`
+	BrandName     string `json:"brand_name"`
 
 	RateCardVersionCode string `json:"rate_card_version_code"`
 
@@ -249,6 +257,8 @@ type QuotationResponse struct {
 	Discount     float64 `json:"discount"`
 	TaxRate      float64 `json:"tax_rate"`
 	PaymentTerms string  `json:"payment_terms"`
+	// TermsConditions is this quotation's own copy of its Terms & Conditions.
+	TermsConditions string `json:"terms_conditions"`
 
 	Status string `json:"status"`
 	// ApprovalTrack is "sales" or "executive" (2026-11-15): fixed at submit, and on a
@@ -335,3 +345,18 @@ func (r *QuotationRequestFindAll) GetOrderDirection() string {
 
 func (r *QuotationRequestFindAll) SetSearch(search string) { r.search = search }
 func (r *QuotationRequestFindAll) GetSearch() string       { return r.search }
+
+// TermsMasterRequest saves the master Terms & Conditions (2026-12-23): one clause per
+// line, required, at most 3000 characters like a brand's own.
+type TermsMasterRequest struct {
+	TermsConditions string `json:"terms_conditions" validate:"required,max=3000"`
+}
+
+// TermsMasterResponse is the master Terms & Conditions with who saved them last.
+// DefaultTermsConditions is the 2026 template wording, for "reset to template".
+type TermsMasterResponse struct {
+	TermsConditions        string `json:"terms_conditions"`
+	UpdatedAt              string `json:"updated_at"`
+	UpdatedByName          string `json:"updated_by_name"`
+	DefaultTermsConditions string `json:"default_terms_conditions"`
+}

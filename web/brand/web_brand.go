@@ -27,6 +27,11 @@ type CreateBrandRequest struct {
 	// characters: about three times the template wording, and still fits under Terms
 	// Of Payment on the printed document.
 	PaymentTerms string `json:"payment_terms" validate:"omitempty,max=500"`
+
+	// TermsConditions is this brand's Terms & Conditions, one clause per line
+	// (2026-12-23). Empty means the template wording. At most 3000 characters, a
+	// little over twice the template wording.
+	TermsConditions string `json:"terms_conditions" validate:"omitempty,max=3000"`
 }
 
 type UpdateBrandRequest struct {
@@ -54,25 +59,31 @@ type UpdateBrandRequest struct {
 	// characters: about three times the template wording, and still fits under Terms
 	// Of Payment on the printed document.
 	PaymentTerms string `json:"payment_terms" validate:"omitempty,max=500"`
+
+	// TermsConditions is this brand's Terms & Conditions, one clause per line
+	// (2026-12-23). Empty means the template wording. At most 3000 characters, a
+	// little over twice the template wording.
+	TermsConditions string `json:"terms_conditions" validate:"omitempty,max=3000"`
 }
 
 type BrandResponse struct {
-	Id           int    `json:"id"`
-	Code         string `json:"code"`
-	CustomerId   int    `json:"customer_id"`
-	CustomerCode string `json:"customer_code"`
-	CustomerName string `json:"customer_name"`
-	Name         string `json:"name"`
-	IndustryId   int    `json:"industry_id"`
-	Industry     string `json:"industry"`
-	Status       string `json:"status"`
-	AttentionTo  string `json:"attention_to"`
-	JobTitle     string `json:"job_title"`
-	ContactPhone string `json:"contact_phone"`
-	ContactEmail string `json:"contact_email"`
-	PaymentTerms string `json:"payment_terms"`
-	CreatedAt    string `json:"created_at"`
-	UpdatedAt    string `json:"updated_at"`
+	Id              int    `json:"id"`
+	Code            string `json:"code"`
+	CustomerId      int    `json:"customer_id"`
+	CustomerCode    string `json:"customer_code"`
+	CustomerName    string `json:"customer_name"`
+	Name            string `json:"name"`
+	IndustryId      int    `json:"industry_id"`
+	Industry        string `json:"industry"`
+	Status          string `json:"status"`
+	AttentionTo     string `json:"attention_to"`
+	JobTitle        string `json:"job_title"`
+	ContactPhone    string `json:"contact_phone"`
+	ContactEmail    string `json:"contact_email"`
+	PaymentTerms    string `json:"payment_terms"`
+	TermsConditions string `json:"terms_conditions"`
+	CreatedAt       string `json:"created_at"`
+	UpdatedAt       string `json:"updated_at"`
 }
 
 type BrandRequestFindAll struct {

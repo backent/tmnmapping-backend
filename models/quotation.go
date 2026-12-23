@@ -39,9 +39,12 @@ type Quotation struct {
 	CustomerId   int    `json:"customer_id"`
 	CustomerCode string `json:"customer_code"`
 	CustomerName string `json:"customer_name"`
-	BrandId      int    `json:"brand_id"`
-	BrandCode    string `json:"brand_code"`
-	BrandName    string `json:"brand_name"`
+	// CustomerTaxId is the customer's Tax ID (NPWP) as it is now, read with the
+	// customer like its name (2026-12-23): not a copy kept on the quotation.
+	CustomerTaxId string `json:"customer_tax_id"`
+	BrandId       int    `json:"brand_id"`
+	BrandCode     string `json:"brand_code"`
+	BrandName     string `json:"brand_name"`
 
 	RateCardVersionId   int    `json:"rate_card_version_id"`
 	RateCardVersionCode string `json:"rate_card_version_code"`
@@ -65,6 +68,10 @@ type Quotation struct {
 	// per line. It defaults to the template wording and may be changed per quotation,
 	// because the down payment depends on the customer.
 	PaymentTerms string `json:"payment_terms"`
+	// TermsConditions is the "Terms & Conditions" text printed on the document, one
+	// clause per line (2026-12-23). Like PaymentTerms it is this quotation's own copy,
+	// taken from the brand when the quotation was raised.
+	TermsConditions string `json:"terms_conditions"`
 
 	Status                 string `json:"status"`
 	RequiredApproverUserId int    `json:"required_approver_user_id"`
@@ -200,6 +207,7 @@ type NullAbleQuotation struct {
 	CustomerId               sql.NullInt64
 	CustomerCode             sql.NullString
 	CustomerName             sql.NullString
+	CustomerTaxId            sql.NullString
 	BrandId                  sql.NullInt64
 	BrandCode                sql.NullString
 	BrandName                sql.NullString
@@ -214,6 +222,7 @@ type NullAbleQuotation struct {
 	Discount                 sql.NullFloat64
 	TaxRate                  sql.NullFloat64
 	PaymentTerms             sql.NullString
+	TermsConditions          sql.NullString
 	Status                   sql.NullString
 	RequiredApproverUserId   sql.NullInt64
 	RequiredApproverName     sql.NullString
@@ -253,6 +262,7 @@ func NullAbleQuotationToQuotation(n NullAbleQuotation) Quotation {
 		CustomerId:               int(n.CustomerId.Int64),
 		CustomerCode:             n.CustomerCode.String,
 		CustomerName:             n.CustomerName.String,
+		CustomerTaxId:            n.CustomerTaxId.String,
 		BrandId:                  int(n.BrandId.Int64),
 		BrandCode:                n.BrandCode.String,
 		BrandName:                n.BrandName.String,
@@ -267,6 +277,7 @@ func NullAbleQuotationToQuotation(n NullAbleQuotation) Quotation {
 		Discount:                 n.Discount.Float64,
 		TaxRate:                  n.TaxRate.Float64,
 		PaymentTerms:             n.PaymentTerms.String,
+		TermsConditions:          n.TermsConditions.String,
 		Status:                   n.Status.String,
 		RequiredApproverUserId:   int(n.RequiredApproverUserId.Int64),
 		RequiredApproverName:     n.RequiredApproverName.String,

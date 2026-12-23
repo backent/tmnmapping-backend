@@ -99,3 +99,13 @@ func (m *MockRepositoryQuotation) SetApprovalSignature(ctx context.Context, tx *
 	args := m.Called(ctx, tx, quotationId, signature)
 	return args.Error(0)
 }
+
+func (m *MockRepositoryQuotation) FindTermsMaster(ctx context.Context, tx *sql.Tx) (models.QuotationTermsMaster, error) {
+	args := m.Called(ctx, tx)
+	return args.Get(0).(models.QuotationTermsMaster), args.Error(1)
+}
+
+func (m *MockRepositoryQuotation) SaveTermsMaster(ctx context.Context, tx *sql.Tx, text string, userId int) error {
+	args := m.Called(ctx, tx, text, userId)
+	return args.Error(0)
+}

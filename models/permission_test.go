@@ -130,6 +130,8 @@ var quotationAdministration = map[string]bool{
 	models.PermissionIndustriesManage:       true,
 	models.PermissionRateCardsManage:        true,
 	models.PermissionRateCardsPublish:       true,
+	// The master Terms & Conditions (2026-12-23).
+	models.PermissionQuotationTermsManage: true,
 }
 
 // Sales admin is admin for everything quotation-related, short of approving, and
@@ -138,6 +140,7 @@ var quotationAdministration = map[string]bool{
 func TestSalesAdminAdministersQuotations(t *testing.T) {
 	for _, permission := range []string{
 		models.PermissionQuotationsAdmin,
+		models.PermissionQuotationTermsManage,
 		models.PermissionQuotationsView,
 		models.PermissionQuotationsManage,
 		models.PermissionSalesAssignmentsManage,
