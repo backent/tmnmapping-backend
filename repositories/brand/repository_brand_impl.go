@@ -24,7 +24,7 @@ var brandFrom = ` FROM ` + models.BrandTable + ` b JOIN ` + models.CustomerTable
 var brandSelect = `SELECT b.id, b.code, b.customer_id, c.name, c.code, b.name,
 	COALESCE(b.industry_id, 0), COALESCE(i.name, ''),
 	b.status, b.attention_to, b.job_title, b.contact_phone, b.contact_email,
-	COALESCE(b.payment_terms, ''), b.created_at, b.updated_at` + brandFrom
+	COALESCE(b.payment_terms, ''), COALESCE(b.terms_conditions, ''), b.created_at, b.updated_at` + brandFrom
 
 var brandAllowedOrderBy = map[string]string{
 	"id": "b.id", "code": "b.code", "name": "b.name", "industry": "i.name",
@@ -49,7 +49,7 @@ func scanBrand(rows *sql.Rows) (models.Brand, error) {
 	var n models.NullAbleBrand
 	err := rows.Scan(&n.Id, &n.Code, &n.CustomerId, &n.CustomerName, &n.CustomerCode,
 		&n.Name, &n.IndustryId, &n.Industry, &n.Status, &n.AttentionTo, &n.JobTitle,
-		&n.ContactPhone, &n.ContactEmail, &n.PaymentTerms, &n.CreatedAt, &n.UpdatedAt)
+		&n.ContactPhone, &n.ContactEmail, &n.PaymentTerms, &n.TermsConditions, &n.CreatedAt, &n.UpdatedAt)
 	if err != nil {
 		return models.Brand{}, err
 	}
@@ -90,11 +90,13 @@ func brandFilter(search string, customerId int) (string, []interface{}) {
 func (r *RepositoryBrandImpl) Create(ctx context.Context, tx *sql.Tx, brand models.Brand) (models.Brand, error) {
 	SQL := "INSERT INTO " + models.BrandTable +
 		" (code, customer_id, name, industry_id, status, attention_to, job_title," +
-		" contact_phone, contact_email, payment_terms) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)" +
+		" contact_phone, contact_email, payment_terms, terms_conditions)" +
+		" VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)" +
 		" RETURNING id, created_at, updated_at"
 	err := tx.QueryRowContext(ctx, SQL, brand.Code, brand.CustomerId, brand.Name,
 		nullIfZero(brand.IndustryId), brand.Status, brand.AttentionTo, brand.JobTitle,
-		brand.ContactPhone, brand.ContactEmail, nullIfEmpty(brand.PaymentTerms)).Scan(&brand.Id, &brand.CreatedAt, &brand.UpdatedAt)
+		brand.ContactPhone, brand.ContactEmail, nullIfEmpty(brand.PaymentTerms),
+		nullIfEmpty(brand.TermsConditions)).Scan(&brand.Id, &brand.CreatedAt, &brand.UpdatedAt)
 
 	return brand, err
 }
@@ -161,10 +163,11 @@ func (r *RepositoryBrandImpl) Update(ctx context.Context, tx *sql.Tx, brand mode
 	SQL := "UPDATE " + models.BrandTable +
 		" SET code = $1, customer_id = $2, name = $3, industry_id = $4, status = $5," +
 		" attention_to = $6, job_title = $7, contact_phone = $8, contact_email = $9," +
-		" payment_terms = $10, updated_at = $11 WHERE id = $12 RETURNING updated_at"
+		" payment_terms = $10, terms_conditions = $11, updated_at = $12 WHERE id = $13 RETURNING updated_at"
 	err := tx.QueryRowContext(ctx, SQL, brand.Code, brand.CustomerId, brand.Name,
 		nullIfZero(brand.IndustryId), brand.Status, brand.AttentionTo, brand.JobTitle,
-		brand.ContactPhone, brand.ContactEmail, nullIfEmpty(brand.PaymentTerms), time.Now(), brand.Id).Scan(&brand.UpdatedAt)
+		brand.ContactPhone, brand.ContactEmail, nullIfEmpty(brand.PaymentTerms),
+		nullIfEmpty(brand.TermsConditions), time.Now(), brand.Id).Scan(&brand.UpdatedAt)
 
 	return brand, err
 }

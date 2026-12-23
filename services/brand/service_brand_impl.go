@@ -52,7 +52,8 @@ func (s *ServiceBrandImpl) Create(ctx context.Context, request webBrand.CreateBr
 		IndustryId: industry.Id, Status: request.Status,
 		AttentionTo: request.AttentionTo, JobTitle: request.JobTitle,
 		ContactPhone: request.ContactPhone, ContactEmail: request.ContactEmail,
-		PaymentTerms: helpers.NormalizePaymentTerms(request.PaymentTerms),
+		PaymentTerms:    helpers.NormalizePaymentTerms(request.PaymentTerms),
+		TermsConditions: helpers.NormalizePaymentTerms(request.TermsConditions),
 	})
 	helpers.PanicIfError(err)
 
@@ -114,6 +115,7 @@ func (s *ServiceBrandImpl) Update(ctx context.Context, request webBrand.UpdateBr
 	existing.ContactPhone = request.ContactPhone
 	existing.ContactEmail = request.ContactEmail
 	existing.PaymentTerms = helpers.NormalizePaymentTerms(request.PaymentTerms)
+	existing.TermsConditions = helpers.NormalizePaymentTerms(request.TermsConditions)
 
 	_, err = s.RepositoryBrandInterface.Update(ctx, tx, existing)
 	helpers.PanicIfError(err)
@@ -159,7 +161,8 @@ func (s *ServiceBrandImpl) Export(ctx context.Context, search string) ([]byte, e
 	rows := make([][]interface{}, len(list))
 	for i, item := range list {
 		rows[i] = []interface{}{item.Code, item.CustomerCode, item.Name, item.Industry, item.Status,
-			item.AttentionTo, item.JobTitle, item.ContactPhone, item.ContactEmail, item.PaymentTerms}
+			item.AttentionTo, item.JobTitle, item.ContactPhone, item.ContactEmail, item.PaymentTerms,
+			item.TermsConditions}
 	}
 
 	return spreadsheets.BuildExport("Brands", headers, rows)
@@ -220,9 +223,10 @@ func (s *ServiceBrandImpl) Import(ctx context.Context, fileBytes []byte, fileTyp
 		contactPhone := spreadsheets.ColValue(row, colMap, "contact_phone")
 		contactEmail := spreadsheets.ColValue(row, colMap, "contact_email")
 		paymentTerms := helpers.NormalizePaymentTerms(spreadsheets.ColValue(row, colMap, "payment_terms"))
+		termsConditions := helpers.NormalizePaymentTerms(spreadsheets.ColValue(row, colMap, "terms_conditions"))
 
 		if code == "" && customerCode == "" && name == "" && industry == "" && status == "" &&
-			attentionTo == "" && jobTitle == "" && contactPhone == "" && contactEmail == "" && paymentTerms == "" {
+			attentionTo == "" && jobTitle == "" && contactPhone == "" && contactEmail == "" && paymentTerms == "" && termsConditions == "" {
 			continue
 		}
 		result.Rows++
@@ -263,6 +267,11 @@ func (s *ServiceBrandImpl) Import(ctx context.Context, fileBytes []byte, fileTyp
 				"Terms Of Payment must be at most "+strconv.Itoa(maxPaymentTermsLength)+" characters")
 			continue
 		}
+		if utf8.RuneCountInString(termsConditions) > maxTermsConditionsLength {
+			result.AddError(rowNumber, "Terms And Conditions", "",
+				"Terms And Conditions must be at most "+strconv.Itoa(maxTermsConditionsLength)+" characters")
+			continue
+		}
 		if firstRow, duplicate := seenCodes[code]; duplicate {
 			result.AddError(rowNumber, "Brand Code", code,
 				"Duplicate Brand Code in this file (also on row "+strconv.Itoa(firstRow)+")")
@@ -282,7 +291,7 @@ func (s *ServiceBrandImpl) Import(ctx context.Context, fileBytes []byte, fileTyp
 			Code: code, CustomerId: customer.Id, Name: name, Status: status,
 			AttentionTo: attentionTo, JobTitle: jobTitle,
 			ContactPhone: contactPhone, ContactEmail: contactEmail,
-			PaymentTerms: paymentTerms,
+			PaymentTerms: paymentTerms, TermsConditions: termsConditions,
 		}}
 
 		existing, err := s.RepositoryBrandInterface.FindByCode(ctx, tx, code)
@@ -310,6 +319,10 @@ func (s *ServiceBrandImpl) Import(ctx context.Context, fileBytes []byte, fileTyp
 			// wipes terms set on the form. Reset them to the template on the form.
 			if item.brand.PaymentTerms == "" {
 				item.brand.PaymentTerms = existing.PaymentTerms
+			}
+			// The Terms And Conditions column follows the same rule (2026-12-23).
+			if item.brand.TermsConditions == "" {
+				item.brand.TermsConditions = existing.TermsConditions
 			}
 		} else if err != sql.ErrNoRows {
 			helpers.PanicIfError(err)
@@ -378,7 +391,7 @@ func brandToResponse(b models.Brand) webBrand.BrandResponse {
 		Status:      b.Status,
 		AttentionTo: b.AttentionTo, JobTitle: b.JobTitle,
 		ContactPhone: b.ContactPhone, ContactEmail: b.ContactEmail,
-		PaymentTerms: b.PaymentTerms,
-		CreatedAt:    b.CreatedAt, UpdatedAt: b.UpdatedAt,
+		PaymentTerms: b.PaymentTerms, TermsConditions: b.TermsConditions,
+		CreatedAt: b.CreatedAt, UpdatedAt: b.UpdatedAt,
 	}
 }

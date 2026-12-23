@@ -68,6 +68,10 @@ type Quotation struct {
 	// per line. It defaults to the template wording and may be changed per quotation,
 	// because the down payment depends on the customer.
 	PaymentTerms string `json:"payment_terms"`
+	// TermsConditions is the "Terms & Conditions" text printed on the document, one
+	// clause per line (2026-12-23). Like PaymentTerms it is this quotation's own copy,
+	// taken from the brand when the quotation was raised.
+	TermsConditions string `json:"terms_conditions"`
 
 	Status                 string `json:"status"`
 	RequiredApproverUserId int    `json:"required_approver_user_id"`
@@ -218,6 +222,7 @@ type NullAbleQuotation struct {
 	Discount                 sql.NullFloat64
 	TaxRate                  sql.NullFloat64
 	PaymentTerms             sql.NullString
+	TermsConditions          sql.NullString
 	Status                   sql.NullString
 	RequiredApproverUserId   sql.NullInt64
 	RequiredApproverName     sql.NullString
@@ -272,6 +277,7 @@ func NullAbleQuotationToQuotation(n NullAbleQuotation) Quotation {
 		Discount:                 n.Discount.Float64,
 		TaxRate:                  n.TaxRate.Float64,
 		PaymentTerms:             n.PaymentTerms.String,
+		TermsConditions:          n.TermsConditions.String,
 		Status:                   n.Status.String,
 		RequiredApproverUserId:   int(n.RequiredApproverUserId.Int64),
 		RequiredApproverName:     n.RequiredApproverName.String,

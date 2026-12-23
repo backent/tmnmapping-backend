@@ -98,6 +98,11 @@ type CreateQuotationRequest struct {
 	// At most 500 characters (2026-11-27, was 2000), the same cap as a customer's terms.
 	PaymentTerms string `json:"payment_terms" validate:"omitempty,max=500"`
 
+	// TermsConditions is the Terms & Conditions text, one clause per line
+	// (2026-12-23), handled as PaymentTerms is: left empty, a new quotation gets the
+	// brand's clauses or the template's, and an existing one keeps what it has.
+	TermsConditions string `json:"terms_conditions" validate:"omitempty,max=3000"`
+
 	// Placement and Bonus are each a list of lines. Placement is required on submit, not
 	// on save, so a draft may hold none.
 	Placement SelectionLines `json:"placement"`
@@ -252,6 +257,8 @@ type QuotationResponse struct {
 	Discount     float64 `json:"discount"`
 	TaxRate      float64 `json:"tax_rate"`
 	PaymentTerms string  `json:"payment_terms"`
+	// TermsConditions is this quotation's own copy of its Terms & Conditions.
+	TermsConditions string `json:"terms_conditions"`
 
 	Status string `json:"status"`
 	// ApprovalTrack is "sales" or "executive" (2026-11-15): fixed at submit, and on a
