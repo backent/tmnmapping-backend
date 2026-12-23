@@ -345,3 +345,18 @@ func (r *QuotationRequestFindAll) GetOrderDirection() string {
 
 func (r *QuotationRequestFindAll) SetSearch(search string) { r.search = search }
 func (r *QuotationRequestFindAll) GetSearch() string       { return r.search }
+
+// TermsMasterRequest saves the master Terms & Conditions (2026-12-23): one clause per
+// line, required, at most 3000 characters like a brand's own.
+type TermsMasterRequest struct {
+	TermsConditions string `json:"terms_conditions" validate:"required,max=3000"`
+}
+
+// TermsMasterResponse is the master Terms & Conditions with who saved them last.
+// DefaultTermsConditions is the 2026 template wording, for "reset to template".
+type TermsMasterResponse struct {
+	TermsConditions        string `json:"terms_conditions"`
+	UpdatedAt              string `json:"updated_at"`
+	UpdatedByName          string `json:"updated_by_name"`
+	DefaultTermsConditions string `json:"default_terms_conditions"`
+}

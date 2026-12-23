@@ -63,4 +63,10 @@ type RepositoryQuotationInterface interface {
 	// CountByUser counts the quotations a user owns or entered, which is what stops
 	// that user being deleted.
 	CountByUser(ctx context.Context, tx *sql.Tx, userId int) (int, error)
+
+	// FindTermsMaster reads the master Terms & Conditions (2026-12-23), or
+	// sql.ErrNoRows when none is stored.
+	FindTermsMaster(ctx context.Context, tx *sql.Tx) (models.QuotationTermsMaster, error)
+	// SaveTermsMaster stores the master Terms & Conditions, noting who saved them.
+	SaveTermsMaster(ctx context.Context, tx *sql.Tx, text string, userId int) error
 }
