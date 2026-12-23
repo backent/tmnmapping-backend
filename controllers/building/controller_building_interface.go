@@ -17,10 +17,7 @@ type ControllerBuildingInterface interface {
 	GetLCDPresenceSummary(w http.ResponseWriter, r *http.Request, p httprouter.Params)
 	GetDropdownOptions(w http.ResponseWriter, r *http.Request, p httprouter.Params)
 
-	Import(w http.ResponseWriter, r *http.Request, p httprouter.Params)
 	Export(w http.ResponseWriter, r *http.Request, p httprouter.Params)
-	Template(w http.ResponseWriter, r *http.Request, p httprouter.Params)
 	FindChanges(w http.ResponseWriter, r *http.Request, p httprouter.Params)
-	Create(w http.ResponseWriter, r *http.Request, p httprouter.Params)
 	Save(w http.ResponseWriter, r *http.Request, p httprouter.Params)
 }
