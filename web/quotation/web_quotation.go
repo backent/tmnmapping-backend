@@ -234,8 +234,11 @@ type QuotationResponse struct {
 
 	CustomerId   int    `json:"customer_id"`
 	CustomerName string `json:"customer_name"`
-	BrandId      int    `json:"brand_id"`
-	BrandName    string `json:"brand_name"`
+	// CustomerTaxId is the customer's current Tax ID (NPWP), "" when none
+	// (2026-12-23). The document prints it under the company name.
+	CustomerTaxId string `json:"customer_tax_id"`
+	BrandId       int    `json:"brand_id"`
+	BrandName     string `json:"brand_name"`
 
 	RateCardVersionCode string `json:"rate_card_version_code"`
 

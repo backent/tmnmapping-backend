@@ -534,7 +534,7 @@ func toResponse(q models.Quotation, approvals []models.QuotationApproval) webQuo
 		SalesUserId: q.SalesUserId, SalesName: q.SalesName,
 		CreatedByUserId: q.CreatedByUserId, CreatedByName: q.CreatedByName,
 		IsProxyEntry: q.CreatedByUserId != q.SalesUserId,
-		CustomerId:   q.CustomerId, CustomerName: q.CustomerName,
+		CustomerId:   q.CustomerId, CustomerName: q.CustomerName, CustomerTaxId: q.CustomerTaxId,
 		BrandId: q.BrandId, BrandName: q.BrandName,
 		RateCardVersionCode: q.RateCardVersionCode,
 		AttentionTo:         q.AttentionTo, JobTitle: q.JobTitle,

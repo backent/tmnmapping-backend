@@ -12,6 +12,9 @@ type CreateCustomerRequest struct {
 	// Industry is read only when IndustryId is 0: an industry's name, as a client sent
 	// before the list existed. It must name an industry on the list.
 	Industry string `json:"industry" validate:"omitempty,max=100"`
+
+	// TaxId is the customer's Tax ID (NPWP), optional (2026-12-23). Trimmed; "" is none.
+	TaxId string `json:"tax_id" validate:"omitempty,max=50"`
 }
 
 type UpdateCustomerRequest struct {
@@ -24,6 +27,9 @@ type UpdateCustomerRequest struct {
 	// Industry is read only when IndustryId is 0: an industry's name, as a client sent
 	// before the list existed. It must name an industry on the list.
 	Industry string `json:"industry" validate:"omitempty,max=100"`
+
+	// TaxId is the customer's Tax ID (NPWP), optional (2026-12-23). Trimmed; "" is none.
+	TaxId string `json:"tax_id" validate:"omitempty,max=50"`
 }
 
 type CustomerResponse struct {
@@ -32,6 +38,7 @@ type CustomerResponse struct {
 	Name       string `json:"name"`
 	IndustryId int    `json:"industry_id"`
 	Industry   string `json:"industry"`
+	TaxId      string `json:"tax_id"`
 	Status     string `json:"status"`
 	CreatedAt  string `json:"created_at"`
 	UpdatedAt  string `json:"updated_at"`

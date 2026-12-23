@@ -39,9 +39,12 @@ type Quotation struct {
 	CustomerId   int    `json:"customer_id"`
 	CustomerCode string `json:"customer_code"`
 	CustomerName string `json:"customer_name"`
-	BrandId      int    `json:"brand_id"`
-	BrandCode    string `json:"brand_code"`
-	BrandName    string `json:"brand_name"`
+	// CustomerTaxId is the customer's Tax ID (NPWP) as it is now, read with the
+	// customer like its name (2026-12-23): not a copy kept on the quotation.
+	CustomerTaxId string `json:"customer_tax_id"`
+	BrandId       int    `json:"brand_id"`
+	BrandCode     string `json:"brand_code"`
+	BrandName     string `json:"brand_name"`
 
 	RateCardVersionId   int    `json:"rate_card_version_id"`
 	RateCardVersionCode string `json:"rate_card_version_code"`
@@ -200,6 +203,7 @@ type NullAbleQuotation struct {
 	CustomerId               sql.NullInt64
 	CustomerCode             sql.NullString
 	CustomerName             sql.NullString
+	CustomerTaxId            sql.NullString
 	BrandId                  sql.NullInt64
 	BrandCode                sql.NullString
 	BrandName                sql.NullString
@@ -253,6 +257,7 @@ func NullAbleQuotationToQuotation(n NullAbleQuotation) Quotation {
 		CustomerId:               int(n.CustomerId.Int64),
 		CustomerCode:             n.CustomerCode.String,
 		CustomerName:             n.CustomerName.String,
+		CustomerTaxId:            n.CustomerTaxId.String,
 		BrandId:                  int(n.BrandId.Int64),
 		BrandCode:                n.BrandCode.String,
 		BrandName:                n.BrandName.String,

@@ -22,4 +22,11 @@ var TemplateColumns = []spreadsheets.SheetColumn{
 		Key: "status", Header: "Status", Required: false, Example: "active",
 		Note: "active or inactive. Defaults to active when left blank. Inactive customers stay in history but are hidden from the quotation wizard.",
 	},
+	{
+		Key: "tax_id", Header: "Tax ID", Required: false, Example: "01.234.567.8-901.000",
+		Note: "Optional. The customer's Tax ID (NPWP), printed on its quotations under the company name. Up to 50 characters. Left blank, an existing customer keeps the Tax ID it has.",
+	},
 }
+
+// maxTaxIdLength matches customers.tax_id (VARCHAR(50), migration 043).
+const maxTaxIdLength = 50
