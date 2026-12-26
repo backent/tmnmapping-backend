@@ -31,27 +31,10 @@ func actorOf(r *http.Request) servicesBuilding.Actor {
 	return servicesBuilding.Actor{UserId: id, Role: role}
 }
 
-// Import previews when dry_run=true. A blank cell CLEARS on this import, so the
-// preview reports cleared fields separately -- an operator who reads only
-// "120 updated" has not been told the destructive half.
-func (controller *ControllerBuildingImpl) Import(w http.ResponseWriter, r *http.Request, p httprouter.Params) {
-	fileBytes, ext := spreadsheets.ReadUpload(r)
-	dryRun := r.URL.Query().Get("dry_run") == "true"
-
-	result := controller.service.Import(r.Context(), fileBytes, ext, dryRun, actorOf(r))
-	helpers.ReturnReponseJSON(w, web.WebResponse{Status: "OK", Code: http.StatusOK, Data: result})
-}
-
 func (controller *ControllerBuildingImpl) Export(w http.ResponseWriter, r *http.Request, p httprouter.Params) {
 	fileBytes, err := controller.service.Export(r.Context())
 	helpers.PanicIfError(err)
 	spreadsheets.WriteXLSX(w, "TMN_Buildings_"+time.Now().Format("02-01-2006")+".xlsx", fileBytes)
-}
-
-func (controller *ControllerBuildingImpl) Template(w http.ResponseWriter, r *http.Request, p httprouter.Params) {
-	fileBytes, err := controller.service.Template()
-	helpers.PanicIfError(err)
-	spreadsheets.WriteXLSX(w, "TMN_Buildings_Template.xlsx", fileBytes)
 }
 
 // FindChanges is who changed what, and when. It is the recovery path after a
@@ -79,15 +62,8 @@ func (controller *ControllerBuildingImpl) FindChanges(w http.ResponseWriter, r *
 	helpers.ReturnReponseJSON(w, web.WebResponse{Status: "OK", Code: http.StatusOK, Data: list, Extras: pagination})
 }
 
-// Create raises a building from the form.
-func (controller *ControllerBuildingImpl) Create(w http.ResponseWriter, r *http.Request, p httprouter.Params) {
-	request := r.Context().Value(helpers.ContextKey("buildingSaveRequest")).(webBuilding.SaveBuildingRequest)
-	resp := controller.service.Create(r.Context(), request, actorOf(r))
-	helpers.ReturnReponseJSON(w, web.WebResponse{Status: "OK", Code: http.StatusCreated, Data: resp})
-}
-
-// Save replaces a building from the form. Distinct from Update, which writes only the
-// three columns the mapping screen's inline edit offers.
+// Save edits a building's local columns from the form. Distinct from Update, which
+// writes only the three columns the mapping screen's inline edit offers.
 func (controller *ControllerBuildingImpl) Save(w http.ResponseWriter, r *http.Request, p httprouter.Params) {
 	id, err := strconv.Atoi(p.ByName("id"))
 	if err != nil {
