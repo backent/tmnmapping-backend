@@ -105,7 +105,7 @@ func TestUpdate_ClearsTheBrandsPaymentTerms(t *testing.T) {
 	assertMock()
 }
 
-// The upload template has no payment terms column, so re-importing a brand must not
+// A file without the Terms Of Payment column (every file before 2026-12-23) must not
 // wipe the terms someone set on the form.
 func TestImport_KeepsTheBrandsPaymentTermsOnUpdate(t *testing.T) {
 	svc, brands, assertMock := newBrandService(t)

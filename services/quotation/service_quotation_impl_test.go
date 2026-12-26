@@ -2,6 +2,7 @@ package quotation_test
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 
 	"github.com/malikabdulaziz/tmn-backend/exceptions"
@@ -49,6 +50,11 @@ func newQuotationService(t *testing.T, commits bool) (service.ServiceQuotationIn
 	} else {
 		sqlMock.ExpectRollback()
 	}
+
+	// No master Terms & Conditions stored unless a test says otherwise (2026-12-23):
+	// a new quotation for a brand without clauses then gets the template's.
+	d.quotation.On("FindTermsMaster", mock.Anything, mock.Anything).
+		Return(models.QuotationTermsMaster{}, sql.ErrNoRows).Maybe()
 
 	svc := service.NewServiceQuotationImpl(db, d.quotation, d.buildingPrice, d.building,
 		d.customer, d.brand, d.user, d.assignment, d.pkg)

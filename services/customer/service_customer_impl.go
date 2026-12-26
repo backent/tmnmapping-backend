@@ -44,6 +44,7 @@ func (s *ServiceCustomerImpl) Create(ctx context.Context, request webCustomer.Cr
 		Name:       request.Name,
 		IndustryId: industry.Id,
 		Industry:   industry.Name,
+		TaxId:      strings.TrimSpace(request.TaxId),
 		Status:     request.Status,
 	})
 	helpers.PanicIfError(err)
@@ -104,6 +105,7 @@ func (s *ServiceCustomerImpl) Update(ctx context.Context, request webCustomer.Up
 	existing.Name = request.Name
 	existing.IndustryId = industry.Id
 	existing.Industry = industry.Name
+	existing.TaxId = strings.TrimSpace(request.TaxId)
 	existing.Status = request.Status
 
 	updated, err := s.RepositoryCustomerInterface.Update(ctx, tx, existing)
@@ -159,7 +161,7 @@ func (s *ServiceCustomerImpl) Export(ctx context.Context, search string) ([]byte
 
 	rows := make([][]interface{}, len(list))
 	for i, item := range list {
-		rows[i] = []interface{}{item.Code, item.Name, item.Industry, item.Status}
+		rows[i] = []interface{}{item.Code, item.Name, item.Industry, item.Status, item.TaxId}
 	}
 
 	return spreadsheets.BuildExport("Customers", headers, rows)
@@ -212,8 +214,9 @@ func (s *ServiceCustomerImpl) Import(ctx context.Context, fileBytes []byte, file
 		name := spreadsheets.ColValue(row, colMap, "name")
 		industry := spreadsheets.ColValue(row, colMap, "industry")
 		status := strings.ToLower(spreadsheets.ColValue(row, colMap, "status"))
+		taxId := spreadsheets.ColValue(row, colMap, "tax_id")
 
-		if code == "" && name == "" && industry == "" && status == "" {
+		if code == "" && name == "" && industry == "" && status == "" && taxId == "" {
 			continue // blank row, e.g. trailing formatting in Excel
 		}
 		result.Rows++
@@ -233,6 +236,11 @@ func (s *ServiceCustomerImpl) Import(ctx context.Context, fileBytes []byte, file
 			result.AddError(rowNumber, "Status", status, "Status must be active or inactive")
 			continue
 		}
+		if len(taxId) > maxTaxIdLength {
+			result.AddError(rowNumber, "Tax ID", taxId,
+				"Tax ID must be at most "+itoa(maxTaxIdLength)+" characters")
+			continue
+		}
 		if firstRow, duplicate := seenCodes[code]; duplicate {
 			result.AddError(rowNumber, "Customer Code", code,
 				"Duplicate Customer Code in this file (also on row "+itoa(firstRow)+")")
@@ -246,7 +254,7 @@ func (s *ServiceCustomerImpl) Import(ctx context.Context, fileBytes []byte, file
 		}
 		found := err == nil
 
-		item := pending{customer: models.Customer{Code: code, Name: name, Status: status}}
+		item := pending{customer: models.Customer{Code: code, Name: name, Status: status, TaxId: taxId}}
 		if industry != "" {
 			match, known := industryByName[strings.ToLower(servicesIndustry.NormalizeName(industry))]
 			if !known {
@@ -267,6 +275,12 @@ func (s *ServiceCustomerImpl) Import(ctx context.Context, fileBytes []byte, file
 		if found {
 			item.existing = true
 			item.id = existing.Id
+			// A blank Tax ID cell, or a file without the column (2026-12-23), keeps
+			// what the customer has: an upload never wipes a Tax ID. Clear one on the
+			// customer form.
+			if item.customer.TaxId == "" {
+				item.customer.TaxId = existing.TaxId
+			}
 		}
 
 		queue = append(queue, item)
@@ -318,7 +332,7 @@ func (s *ServiceCustomerImpl) assertCodeFree(ctx context.Context, tx *sql.Tx, co
 func customerToResponse(c models.Customer) webCustomer.CustomerResponse {
 	return webCustomer.CustomerResponse{
 		Id: c.Id, Code: c.Code, Name: c.Name, IndustryId: c.IndustryId, Industry: c.Industry,
-		Status: c.Status, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
+		TaxId: c.TaxId, Status: c.Status, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}
 }
 

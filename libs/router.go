@@ -911,6 +911,20 @@ func NewRouter(
 			authMiddleware.RequireAuth(
 				authMiddleware.RequirePermission(models.PermissionQuotationsView)(controllersQuotation.FindAll))))
 
+	// The master Terms & Conditions (2026-12-23). Everyone who reads brands reads
+	// them, as a brand without its own falls back to them; admin and sales admin
+	// edit them.
+	router.GET("/quotation-terms-master",
+		loggingMiddleware.Log(
+			authMiddleware.RequireAuth(
+				authMiddleware.RequirePermission(models.PermissionBrandsView)(controllersQuotation.FindTermsMaster))))
+
+	router.PUT("/quotation-terms-master",
+		loggingMiddleware.Log(
+			authMiddleware.RequireAuth(
+				authMiddleware.RequirePermission(models.PermissionQuotationTermsManage)(
+					quotationMiddleware.ValidateTermsMaster(controllersQuotation.SaveTermsMaster)))))
+
 	router.GET("/quotations-dashboard",
 		loggingMiddleware.Log(
 			authMiddleware.RequireAuth(

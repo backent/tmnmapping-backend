@@ -25,13 +25,13 @@ func TestQuotationResponseCarriesEveryFieldItDeclares(t *testing.T) {
 	full := models.Quotation{
 		Id: 5, QuoteNumber: "001/XI/2026/QT",
 		SalesUserId: 111, SalesName: "Ayu", CreatedByUserId: 112, CreatedByName: "Rina",
-		CustomerId: 3, CustomerName: "PT Example", BrandId: 4, BrandName: "Kopi Kenangan",
+		CustomerId: 3, CustomerName: "PT Example", CustomerTaxId: "01.234.567.8-901.000", BrandId: 4, BrandName: "Kopi Kenangan",
 		RateCardVersionCode: "RC-2026",
 		AttentionTo:         "Budi Santoso", JobTitle: "Marketing Director",
 		ContactPhone: "+62 812 3456 7890", ContactEmail: "budi@example.com",
 		CampaignYear: 2026, ValidUntil: "2026-10-12", Discount: 65, TaxRate: 0.11,
-		PaymentTerms: "30% Down Payment\n70% Final Payment",
-		Status:       service.StatusDraft, RequiredApproverName: "Head",
+		PaymentTerms: "30% Down Payment\n70% Final Payment", TermsConditions: "Advertising Tax included",
+		Status: service.StatusDraft, RequiredApproverName: "Head",
 		RequiredApproverJobTitle: "Head of Business Control", Version: 2,
 		PlacementGross: 1_520_000_000, PlacementDiscountAmount: 988_000_000,
 		PlacementNet: 532_000_000, BonusGross: 280_000_000, BonusNet: 1,
@@ -66,6 +66,7 @@ func TestQuotationResponseCarriesEveryFieldItDeclares(t *testing.T) {
 	}
 
 	assert.Equal(t, "Budi Santoso", response.AttentionTo)
+	assert.Equal(t, "01.234.567.8-901.000", response.CustomerTaxId)
 	assert.Equal(t, "budi@example.com", response.ContactEmail)
 	assertMock()
 }

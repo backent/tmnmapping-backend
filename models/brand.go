@@ -32,48 +32,55 @@ type Brand struct {
 	// for the brand starts from it and keeps its own copy.
 	PaymentTerms string `json:"payment_terms"`
 
+	// TermsConditions is this brand's "Terms & Conditions", one clause per line
+	// (2026-12-23). Empty means the template wording. Like PaymentTerms, a new
+	// quotation for the brand starts from it and keeps its own copy.
+	TermsConditions string `json:"terms_conditions"`
+
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
 }
 
 type NullAbleBrand struct {
-	Id           sql.NullInt64
-	Code         sql.NullString
-	CustomerId   sql.NullInt64
-	CustomerName sql.NullString
-	CustomerCode sql.NullString
-	Name         sql.NullString
-	IndustryId   sql.NullInt64
-	Industry     sql.NullString
-	Status       sql.NullString
-	AttentionTo  sql.NullString
-	JobTitle     sql.NullString
-	ContactPhone sql.NullString
-	ContactEmail sql.NullString
-	PaymentTerms sql.NullString
-	CreatedAt    sql.NullString
-	UpdatedAt    sql.NullString
+	Id              sql.NullInt64
+	Code            sql.NullString
+	CustomerId      sql.NullInt64
+	CustomerName    sql.NullString
+	CustomerCode    sql.NullString
+	Name            sql.NullString
+	IndustryId      sql.NullInt64
+	Industry        sql.NullString
+	Status          sql.NullString
+	AttentionTo     sql.NullString
+	JobTitle        sql.NullString
+	ContactPhone    sql.NullString
+	ContactEmail    sql.NullString
+	PaymentTerms    sql.NullString
+	TermsConditions sql.NullString
+	CreatedAt       sql.NullString
+	UpdatedAt       sql.NullString
 }
 
 var BrandTable string = "brands"
 
 func NullAbleBrandToBrand(n NullAbleBrand) Brand {
 	return Brand{
-		Id:           int(n.Id.Int64),
-		Code:         n.Code.String,
-		CustomerId:   int(n.CustomerId.Int64),
-		CustomerName: n.CustomerName.String,
-		CustomerCode: n.CustomerCode.String,
-		Name:         n.Name.String,
-		IndustryId:   int(n.IndustryId.Int64),
-		Industry:     n.Industry.String,
-		Status:       n.Status.String,
-		AttentionTo:  n.AttentionTo.String,
-		JobTitle:     n.JobTitle.String,
-		ContactPhone: n.ContactPhone.String,
-		ContactEmail: n.ContactEmail.String,
-		PaymentTerms: n.PaymentTerms.String,
-		CreatedAt:    n.CreatedAt.String,
-		UpdatedAt:    n.UpdatedAt.String,
+		Id:              int(n.Id.Int64),
+		Code:            n.Code.String,
+		CustomerId:      int(n.CustomerId.Int64),
+		CustomerName:    n.CustomerName.String,
+		CustomerCode:    n.CustomerCode.String,
+		Name:            n.Name.String,
+		IndustryId:      int(n.IndustryId.Int64),
+		Industry:        n.Industry.String,
+		Status:          n.Status.String,
+		AttentionTo:     n.AttentionTo.String,
+		JobTitle:        n.JobTitle.String,
+		ContactPhone:    n.ContactPhone.String,
+		ContactEmail:    n.ContactEmail.String,
+		PaymentTerms:    n.PaymentTerms.String,
+		TermsConditions: n.TermsConditions.String,
+		CreatedAt:       n.CreatedAt.String,
+		UpdatedAt:       n.UpdatedAt.String,
 	}
 }

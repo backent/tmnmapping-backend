@@ -92,6 +92,11 @@ const (
 	// sales owner picker. Approval is not part of it.
 	PermissionQuotationsAdmin = "quotations.admin"
 
+	// The master Terms & Conditions (2026-12-23): what a quotation starts from when
+	// its brand has none. Everyone who reads brands reads it; admin and sales admin
+	// edit it.
+	PermissionQuotationTermsManage = "quotation-terms.manage"
+
 	// Navigation-only permissions. No route enforces these; they decide which
 	// sections the frontend shows. They live here so that the whole policy is
 	// readable in one file, and so the frontend does not need a second copy of it.
@@ -196,6 +201,8 @@ var Permissions = map[string][]string{
 
 	// Sales admin is admin for everything quotation-related, short of approving.
 	PermissionQuotationsAdmin: {RoleAdmin, RoleSalesAdmin},
+
+	PermissionQuotationTermsManage: {RoleAdmin, RoleSalesAdmin},
 
 	PermissionMasterDataScreen:           {RoleAdmin, RoleMappingUser},
 	PermissionBuildingRestrictionsScreen: {RoleAdmin, RoleMappingUser},

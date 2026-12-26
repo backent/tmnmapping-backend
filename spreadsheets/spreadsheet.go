@@ -156,6 +156,9 @@ func BuildTemplate(sheetName string, columns []SheetColumn) ([]byte, error) {
 		if err := f.SetCellValue(sheetName, exampleCell, col.Example); err != nil {
 			return nil, err
 		}
+		if err := wrapIfMultiline(f, sheetName, exampleCell, col.Example); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := writeInstructions(f, sheetName, columns); err != nil {
@@ -209,6 +212,23 @@ func writeInstructions(f *excelize.File, sheetName string, columns []SheetColumn
 	return nil
 }
 
+// wrapIfMultiline wraps a cell whose text has line breaks, such as a brand's Terms Of
+// Payment, one term per line (2026-12-23). Without it Excel shows the lines run
+// together until the cell is edited. excelize keeps one copy of an identical style.
+func wrapIfMultiline(f *excelize.File, sheetName, cell string, value interface{}) error {
+	text, ok := value.(string)
+	if !ok || !strings.Contains(text, "\n") {
+		return nil
+	}
+
+	style, err := f.NewStyle(&excelize.Style{Alignment: &excelize.Alignment{WrapText: true, Vertical: "top"}})
+	if err != nil {
+		return err
+	}
+
+	return f.SetCellStyle(sheetName, cell, cell, style)
+}
+
 // BuildExport writes a header row followed by data rows.
 func BuildExport(sheetName string, headers []string, rows [][]interface{}) ([]byte, error) {
 	f := excelize.NewFile()
@@ -231,6 +251,9 @@ func BuildExport(sheetName string, headers []string, rows [][]interface{}) ([]by
 		for colIdx, value := range row {
 			cell, _ := excelize.CoordinatesToCellName(colIdx+1, rowIdx+2)
 			if err := f.SetCellValue(sheetName, cell, value); err != nil {
+				return nil, err
+			}
+			if err := wrapIfMultiline(f, sheetName, cell, value); err != nil {
 				return nil, err
 			}
 		}

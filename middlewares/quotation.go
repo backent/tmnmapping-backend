@@ -97,3 +97,15 @@ func validateSelections(validate *validator.Validate, sides ...webQuotation.Sele
 		}
 	}
 }
+
+// ValidateTermsMaster checks a save of the master Terms & Conditions (2026-12-23).
+func (m *QuotationMiddleware) ValidateTermsMaster(next httprouter.Handle) httprouter.Handle {
+	return func(w http.ResponseWriter, r *http.Request, p httprouter.Params) {
+		var req webQuotation.TermsMasterRequest
+		helpers.DecodeRequest(r, &req)
+		helpers.PanicIfError(m.Validate.Struct(req))
+
+		ctx := context.WithValue(r.Context(), helpers.ContextKey("termsMasterRequest"), req)
+		next(w, r.WithContext(ctx), p)
+	}
+}

@@ -39,7 +39,23 @@ var TemplateColumns = []spreadsheets.SheetColumn{
 		Key: "contact_email", Header: "Contact Email", Required: true, Example: "budi@example.com",
 		Note: "Contact email printed on the quotation document.",
 	},
+	{
+		Key: "payment_terms", Header: "Terms Of Payment", Required: false,
+		Example: "50% Down Payment before campaign start\n50% Final Payment after campaign end",
+		Note:    "Optional. The brand's Terms Of Payment, one term per line: start a new line inside the cell with Alt+Enter (Option+Enter on a Mac). A new quotation for the brand starts from them. Up to 500 characters. Left blank, a new brand uses the template wording and an existing brand keeps the terms it has.",
+	},
+	{
+		Key: "terms_conditions", Header: "Terms And Conditions", Required: false,
+		Example: "This quotation is having legal force and binding effect on client and TMN\nAdvertising Tax included",
+		Note:    "Optional (2026-12-23). The brand's Terms & Conditions, one clause per line: start a new line inside the cell with Alt+Enter (Option+Enter on a Mac). Don't number them; the document does. A new quotation for the brand starts from them. Up to 3000 characters. Left blank, a new brand uses the template wording and an existing brand keeps the clauses it has.",
+	},
 }
+
+// maxPaymentTermsLength matches the brand form's limit (web/brand, max=500).
+const maxPaymentTermsLength = 500
+
+// maxTermsConditionsLength matches the brand form's limit (web/brand, max=3000).
+const maxTermsConditionsLength = 3000
 
 // brandContactError reports what is missing from a brand's contact, or "" when it is
 // complete.
